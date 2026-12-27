@@ -35,3 +35,15 @@ Only real events. AI tool used: Claude Code.
 - **AI decided:** only normal-risk work for a founder or proven agent counts towards "proven".
   Otherwise low-risk tasks or friendly accounts could skip the need for a guarantor.
 - **Reported as is:** fake_reviews with a fooled guarantor is PARTIAL. The attack was not weakened.
+
+## Phase C: trust fixes, dashboard, Gemini, documents
+- **The Phase C instructions asked for** two trust fixes: no more rewards after 5 per pair, and loss
+  of trusted standing below 35. AI wrote them and re-ran every attack. Results did not change:
+  fake_reviews with a guarantor is still PARTIAL (30 -> 37.31), but extra rounds now earn nothing.
+- **AI did:** wrote the dashboard, the `--slow` option, the two-terminal stop test, the Gemini
+  option, the README and PROPOSAL.docx. It clicked the dashboard buttons in a real browser.
+- **AI got wrong:** the first dashboard never showed "No report yet", could show an old check result,
+  and showed the Writer's mode only after a report existed. It found and fixed these in that review.
+- **AI checked the current Gemini docs** instead of relying on memory. They now use the Interactions
+  API and say newer models ignore `temperature`, so the code does not set it.
+- **Not tested:** a Gemini call with a valid key. Only a fake client and an invalid key were used.
