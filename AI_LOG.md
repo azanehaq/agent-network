@@ -1,10 +1,17 @@
 # AI log
 
-Only real events. AI tool used: Claude Code.
+Only real events. AI tools used:
+- **Claude Code:** plan, code, tests and documents.
+- **Claude chat:** project advice, wrote most of the prompts I gave Claude Code, and reviewed the plan
+  and results.
+- **Gemini** is used inside the app, for the Writer.
 
 ## Planning
 - **AI did:** read the brief, proposed the file structure, reputation formula and message flow.
-- **A second AI assistant (Claude chat) suggested** the 6 plan changes below, including spotting
+- **Claude chat suggested** the Guarantor System (zamanat), and I chose it.
+- **AI got wrong:** the first plan's ranking meant a newcomer (30) could never outrank a founder (80)
+  with equal skill, so discovery would never have picked the newcomer in the demos that need it.
+- **Claude chat suggested** the 6 plan changes below, including spotting
   the mistake above. I reviewed and approved them; they were not my own ideas.
   1. A capacity rule: a busy agent is filtered out, so discovery picks the newcomer by itself. The
      demos print this setup openly.
