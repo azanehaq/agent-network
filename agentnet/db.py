@@ -9,7 +9,8 @@ from . import config
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
     id TEXT PRIMARY KEY, owner TEXT, skills TEXT, permissions TEXT,
-    public_key TEXT UNIQUE, score REAL, founder INTEGER, status TEXT DEFAULT 'active');
+    public_key TEXT UNIQUE, score REAL, founder INTEGER, status TEXT DEFAULT 'active',
+    good_tasks INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, job_id TEXT, kind TEXT, requester TEXT, worker TEXT,
     status TEXT, inputs TEXT, result TEXT);
@@ -17,12 +18,14 @@ CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY, sender TEXT, type TEXT, task_id TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS reviews (
     task_id TEXT, reviewer TEXT, subject TEXT, stars INTEGER, comment TEXT,
-    PRIMARY KEY (task_id, reviewer));
+    weight REAL,     PRIMARY KEY (task_id, reviewer));
+CREATE TABLE IF NOT EXISTS vouches (
+    id INTEGER PRIMARY KEY, guarantor TEXT, newcomer TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS activity (
     id INTEGER PRIMARY KEY, at REAL, actor TEXT, action TEXT, task_id TEXT, reason TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 """
-TABLES = ["agents", "tasks", "messages", "reviews", "activity", "settings"]
+TABLES = ["agents", "tasks", "messages", "reviews", "vouches", "activity", "settings"]
 
 
 @contextmanager

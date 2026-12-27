@@ -36,7 +36,10 @@ class Agent:
         }, self.key)
 
     def send(self, type, recipient=None, task_id=None, **body):
-        return self._post("/messages", self.message(type, recipient, task_id, **body))
+        return self.post_message(self.message(type, recipient, task_id, **body))
+
+    def post_message(self, message):
+        return self._post("/messages", message)
 
     def _post(self, path, content, headers=None):
         response = self.http.post(path, json=content, headers=headers)
@@ -71,8 +74,23 @@ class Analyst(Worker):
             units += int(row["units"])
             by_region[row["region"]] += revenue
             by_product[row["product"]] += revenue
+        if task["kind"] == "count_orders":
+            return {"orders": orders}
         return {"orders": orders, "units": units, "revenue": by_region.total(),
                 "by_region": dict(by_region), "by_product": dict(by_product)}
+
+
+class Generalist(Analyst):
+    """Honest, but without the sales_data skill, so a weaker match for sales work."""
+    skills = ["compute_totals"]
+
+
+class BadAnalyst(Analyst):
+    """Accepts normally, then returns inflated totals as if they were correct."""
+
+    def do(self, task):
+        result = super().do(task)
+        return {**result, "revenue": result["revenue"] * 2}
 
 
 class Writer(Worker):

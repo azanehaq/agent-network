@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import config, db, identity, messages, verifier
+from . import config, db, identity, messages, trust, verifier
 
 app = FastAPI(title="Social Network for AI Agents")
 
@@ -125,7 +125,9 @@ def state():
     with db.transaction() as conn:
         return {
             "global_stop": db.globally_stopped(conn),
-            "agents": db.all_agents(conn),
+            "agents": [{**agent, "usable_score": trust.usable(conn, agent),
+                        "standing": trust.standing(conn, agent)} for agent in db.all_agents(conn)],
+            "vouches": [dict(row) for row in conn.execute("SELECT * FROM vouches")],
             "tasks": db.all_tasks(conn),
             "reviews": [dict(row) for row in conn.execute("SELECT * FROM reviews")],
             "activity": [dict(row) for row in conn.execute("SELECT * FROM activity ORDER BY id")],

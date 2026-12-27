@@ -72,6 +72,15 @@ def register(conn, profile, founder=False):
     db.log(conn, agent_id, "register", f"{label}; owner {profile['owner']}; starts at {score}")
 
 
+def find_forger(conn, message):
+    """If a message claims one agent but another registered key signed it, return that agent."""
+    if not db.get_agent(conn, message["sender"]):
+        return None
+    return next((agent["id"] for agent in db.all_agents(conn)
+                 if agent["id"] != message["sender"]
+                 and signature_ok(message, agent["public_key"])), None)
+
+
 def authenticate(conn, message):
     """Return the real sender, or refuse: unknown ID, wrong key, old message or replay."""
     sender = db.get_agent(conn, message["sender"])

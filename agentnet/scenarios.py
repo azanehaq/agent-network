@@ -4,10 +4,12 @@ import time
 from fastapi.testclient import TestClient
 
 from . import config, db
-from .agents import Analyst, Coordinator, Refused, Writer
+from .agents import Analyst, BadAnalyst, Coordinator, Generalist, Refused, Writer
 from .llm import get_writer
 from .server import app
 
+
+# --- Building blocks, shared with the attacks -----------------------------
 
 def new_network():
     db.reset()
@@ -24,6 +26,23 @@ def founders(http):
     return team
 
 
+def newcomer(http, kind, agent_id, owner):
+    agent = kind(http, agent_id, owner)
+    agent.register()
+    return agent
+
+
+def make_busy(requester, worker, task_id):
+    """Give the worker a real task from someone else. It accepts and has not delivered yet."""
+    requester.send("offer", worker.id, task_id, kind="compute_totals", job_id=task_id)
+    worker.send("accept", task_id=task_id)
+
+
+def finish(worker, task_id):
+    task = next(t for t in state(worker.http)["tasks"] if t["id"] == task_id)
+    worker.send("deliver", task_id=task_id, result=worker.do(task))
+
+
 def working(workers, delay=0):
     """Give every worker a turn. The delay leaves time to press Stop on the dashboard."""
     def turn():
@@ -34,28 +53,48 @@ def working(workers, delay=0):
     return turn
 
 
-def print_log(http):
-    print("\nACTIVITY LOG")
-    for entry in http.get("/state").json()["activity"]:
-        print(f"  {entry['actor']:<12} {entry['action']:<14} {entry['reason']}")
+def state(http):
+    return http.get("/state").json()
+
+
+def agent_state(http, agent_id):
+    return next(agent for agent in state(http)["agents"] if agent["id"] == agent_id)
+
+
+def print_log(http, only=None, since=0):
+    """Print the log, or only some actions. Returns where to continue from next time."""
+    entries = state(http)["activity"]
+    for entry in entries[since:]:
+        if only is None or entry["action"] in only:
+            print(f"  {entry['actor']:<12} {entry['action']:<15} {entry['reason']}")
+    return len(entries)
 
 
 def print_scores(http):
     print("\nSCORES")
-    for agent in http.get("/state").json()["agents"]:
-        print(f"  {agent['id']:<12} {agent['score']:.1f}  ({agent['owner']})")
+    for agent in state(http)["agents"]:
+        print(f"  {agent['id']:<12} score {agent['score']:6.2f}  usable {agent['usable_score']:6.2f}"
+              f"  {agent['standing']}")
 
+
+# --- Demos ----------------------------------------------------------------
 
 def demo(delay=0):
     http = new_network()
     coordinator, analyst, writer = founders(http)
+    generalist = Generalist(http, "generalist", "owner-dania")
+    generalist.register(human_token=config.HUMAN_TOKEN)
     print(f"Writer LLM mode: {writer.llm.mode}")
-    print("Founders are seeded as trusted by a human.")
+    print("SETUP: a human seeded all four agents as trusted founders (score "
+          f"{config.FOUNDER_SCORE}).\n"
+          "'generalist' is an honest extra that can also compute totals, but lacks the\n"
+          "'sales_data' skill, so discovery has two real candidates to compare.")
     try:
-        report = coordinator.run_job(working([analyst, writer], delay))
+        report = coordinator.run_job(working([analyst, generalist, writer], delay))
     except Refused as error:
         print(f"\nJOB STOPPED: {error}")
         report = None
+    print("\nACTIVITY LOG")
     print_log(http)
     print_scores(http)
     if report:
@@ -63,3 +102,45 @@ def demo(delay=0):
               f" (verifier: {'PASSED' if report['ok'] else report['problems']})\n")
         print(report["text"])
     return report
+
+
+def guarantor():
+    """A newcomer is vouched for and proves itself; a second one fails and costs its guarantor."""
+    http = new_network()
+    coordinator, analyst, writer = founders(http)
+    backoffice = newcomer(http, Coordinator, "backoffice", "owner-esha")
+    nadia = newcomer(http, Analyst, "nadia", "owner-farah")
+    make_busy(backoffice, analyst, "other-work-1")
+    print("SETUP: the founders are seeded as trusted. The founding analyst is busy with a real\n"
+          "task from 'backoffice' for the whole demo, so discovery has to look elsewhere.")
+
+    print("\n1. NADIA HAS NO GUARANTOR")
+    coordinator.send("discover", kind="compute_totals", job_id="before-vouch")
+    coordinator.delegate("small-job", "count_orders", working([nadia]))
+    seen = print_log(http)
+
+    print("\n2. THE WRITER VOUCHES, THEN NADIA DOES 3 GOOD TASKS")
+    writer.send("vouch", "nadia")
+    for number in range(1, config.TASKS_TO_BE_PROVEN + 1):
+        coordinator.delegate(f"job-{number}", "compute_totals", working([nadia]))
+    seen = print_log(http, since=seen)
+
+    print("\n3. THE WRITER VOUCHES FOR OMAR, WHOSE WORK IS WRONG")
+    print("  (Nadia is also busy now, and finishes while Omar works, so she can take over.)")
+    omar = newcomer(http, BadAnalyst, "omar", "owner-gul")
+    make_busy(backoffice, nadia, "other-work-2")
+    writer.send("vouch", "omar")
+
+    def omar_then_nadia():
+        omar.step()
+        if nadia_is_busy():
+            finish(nadia, "other-work-2")
+        nadia.step()
+
+    def nadia_is_busy():
+        return any(t["id"] == "other-work-2" and t["status"] == "accepted"
+                   for t in state(http)["tasks"])
+
+    coordinator.delegate("job-omar", "compute_totals", omar_then_nadia)
+    print_log(http, since=seen)
+    print_scores(http)

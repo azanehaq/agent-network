@@ -1,9 +1,9 @@
 """What each signed message does. All rules are enforced here, never in the agents."""
 import json
 
-from . import config, db
+from . import config, db, trust
 from .discovery import discover, why_not
-from .identity import Rejected, authenticate
+from .identity import Rejected, authenticate, find_forger
 from .verifier import CHECKS
 
 
@@ -27,7 +27,20 @@ def process(message):
         with db.transaction() as conn:
             db.log(conn, actor, f"refused {message['type']}", error.reason + claim,
                    message["task_id"])
+            if not sender:
+                punish_proven_forger(conn, message)
         raise
+
+
+def punish_proven_forger(conn, message):
+    """Punish the key that really signed, once per message. The claimed victim loses nothing."""
+    forger_id = find_forger(conn, message)
+    if not forger_id:
+        return
+    mark = f"forged:{message['signature']}"
+    if conn.execute("INSERT OR IGNORE INTO messages VALUES (?,?,?,?,0)",
+                    (mark, forger_id, "forgery", message["task_id"])).rowcount:
+        trust.punish_forgery(conn, forger_id, message["sender"])
 
 
 def refuse_if_stopped(conn, agent_id):
@@ -148,6 +161,7 @@ def on_verify(conn, sender, message):
     set_status(conn, task["id"], status)
     reason = "; ".join(problems) if problems else "recomputed from the CSV, everything matches"
     db.log(conn, "verifier", status, f"{task['kind']} by {task['worker']}: {reason}", task["id"])
+    trust.after_verification(conn, task, passed=not problems)
     return {"status": status, "problems": problems}
 
 
@@ -160,13 +174,26 @@ def on_review(conn, sender, message):
                     (task["id"], sender["id"])).fetchone():
         raise Rejected("you already reviewed this task", 409)
     subject = task["worker"] if sender["id"] == task["requester"] else task["requester"]
-    conn.execute("INSERT INTO reviews VALUES (?,?,?,?,?)",
-                 (task["id"], sender["id"], subject, stars, str(comment)))
     db.log(conn, sender["id"], "review", f"{stars} stars for {subject}: {comment}", task["id"])
-    return {"subject": subject}
+    weight = trust.apply_review(conn, task, sender, subject, stars)
+    conn.execute("INSERT INTO reviews VALUES (?,?,?,?,?,?)",
+                 (task["id"], sender["id"], subject, stars, str(comment), weight))
+    return {"subject": subject, "weight": weight}
+
+
+def on_vouch(conn, sender, message):
+    newcomer = db.get_agent(conn, message["recipient"])
+    if not newcomer:
+        raise Rejected("no such agent to vouch for", 404)
+    reason = trust.why_not_vouch(conn, sender, newcomer)
+    if reason:
+        raise Rejected(reason, 409)
+    trust.vouch(conn, sender, newcomer)
+    return {"vouched_for": newcomer["id"]}
 
 
 HANDLERS = {
     "discover": on_discover, "offer": on_offer, "inbox": on_inbox, "accept": on_accept,
     "read_data": on_read_data, "deliver": on_deliver, "verify": on_verify, "review": on_review,
+    "vouch": on_vouch,
 }

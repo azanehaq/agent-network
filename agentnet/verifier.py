@@ -71,4 +71,9 @@ def check_report(text):
     return problems
 
 
-CHECKS = {"compute_totals": check_totals, "write_report": check_report}
+def check_order_count(result):
+    expected = {"orders": true_totals()["orders"]}
+    return [] if result == expected else [f"should be {expected}, got {result}"]
+
+
+CHECKS = {"count_orders": check_order_count, "compute_totals": check_totals, "write_report": check_report}

@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from agentnet import config, identity
-from agentnet.agents import Analyst, Coordinator, Refused
+from agentnet import config, db, identity
+from agentnet.agents import Analyst, Coordinator, Generalist, Refused
 from agentnet.scenarios import working
 from agentnet.verifier import check_report, true_totals
 
@@ -25,7 +25,8 @@ def test_tampered_and_forged_messages_are_refused(http, team):
     assert http.post("/messages", json=tampered).status_code == 401
     forged = identity.sign({**analyst.message("inbox")}, writer.key)
     assert http.post("/messages", json=forged).status_code == 401
-    assert state(http)["activity"][-1]["actor"] == "unverified"
+    refusals = [e for e in state(http)["activity"] if e["action"].startswith("refused")]
+    assert [e["actor"] for e in refusals] == ["unverified", "unverified"]
 
 
 def test_replay_is_refused_without_hurting_the_signer(http, team):
@@ -63,15 +64,31 @@ def test_permissions_are_enforced_by_the_server(http, team):
 
 # --- Discovery ---
 
-def test_discovery_prefers_the_higher_score(http, team):
-    Analyst(http, "newbie", "owner-d").register()
-    found = team[0].send("discover", kind="compute_totals", job_id="job")
-    assert [c["id"] for c in found["ranked"]] == ["analyst", "newbie"]
+@pytest.mark.parametrize("change, winner, why", [
+    (None, "analyst", "better skill match"),
+    ("UPDATE agents SET score=10 WHERE id='analyst'", "generalist", "higher score"),
+    ("UPDATE agents SET skills='[\"compute_totals\", \"sales_data\"]', score=85"
+     " WHERE id='generalist'", "generalist", "higher score"),
+    ("UPDATE agents SET skills='[\"compute_totals\"]', score=79 WHERE id='analyst'",
+     "generalist", "higher score"),
+])
+def test_winner_follows_score_and_skill_match(http, team, human, change, winner, why):
+    coordinator, analyst, writer = team
+    generalist = Generalist(http, "generalist", "owner-d")
+    generalist.register(human_token=config.HUMAN_TOKEN)
+    if change:
+        with db.transaction() as conn:
+            conn.execute(change)
+    report = coordinator.run_job(working([analyst, generalist, writer]))
+    assert report["ok"] and report["team"] == ["coordinator", winner, "writer"]
+    reason = next(e["reason"] for e in state(http)["activity"] if e["action"] == "discover")
+    assert f"best for compute_totals: {winner}" in reason
+    assert f"for its {why}" in reason and reason.count("rank ") == 2
 
 
 def test_busy_agent_is_filtered_and_the_reason_is_logged(http, team):
     coordinator, analyst, _ = team
-    Analyst(http, "newbie", "owner-d").register()
+    Analyst(http, "newbie", "owner-d").register(human_token=config.HUMAN_TOKEN)
     offer_totals(coordinator, "analyst")
     analyst.send("accept", task_id="task-one")
     found = coordinator.send("discover", kind="compute_totals", job_id="job")

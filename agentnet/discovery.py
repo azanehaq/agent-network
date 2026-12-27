@@ -1,5 +1,5 @@
 """Find partners: filter out who cannot do the task, rank the rest, explain why."""
-from . import config, db
+from . import config, db, trust
 
 
 def skill_match(agent, kind):
@@ -22,9 +22,21 @@ def why_not(conn, agent, kind):
         return f"lacks skill '{task['must_have']}'"
     if task["permission"] not in agent["permissions"]:
         return f"lacks permission '{task['permission']}'"
+    if task["risk"] != "low" and not trust.trusted(conn, agent):
+        return "newcomer without a guarantor, low-risk tasks only"
     if is_busy(conn, agent["id"]):
         return "busy with another task"
     return None
+
+
+def advantage(winner, runner_up):
+    """Say in words what put the winner ahead."""
+    better = []
+    if winner["match"] > runner_up["match"]:
+        better.append("better skill match")
+    if winner["score"] > runner_up["score"]:
+        better.append("higher score")
+    return " and ".join(better) or "ID, which breaks the tie alphabetically"
 
 
 def discover(conn, requester_id, kind, job_id):
@@ -42,16 +54,18 @@ def discover(conn, requester_id, kind, job_id):
         if reason:
             filtered.append({"id": agent["id"], "reason": reason})
             continue
-        match = skill_match(agent, kind)
-        rank = 100 * config.SKILL_WEIGHT * match + config.SCORE_WEIGHT * agent["score"]
-        ranked.append({"id": agent["id"], "rank": round(rank, 1),
-                       "reason": f"skill match {match:.0%}, score {agent['score']:.1f}, "
+        match, score = skill_match(agent, kind), trust.usable(conn, agent)
+        rank = 100 * config.SKILL_WEIGHT * match + config.SCORE_WEIGHT * score
+        ranked.append({"id": agent["id"], "rank": round(rank, 1), "match": match, "score": score,
+                       "reason": f"skill match {match:.0%}, usable score {score:.1f}, "
                                  f"rank {rank:.1f}"})
     ranked.sort(key=lambda c: (-c["rank"], c["id"]))
 
     chosen = f"best for {kind}: {ranked[0]['id']} ({ranked[0]['reason']})" if ranked \
         else f"nobody can do {kind}"
-    others = [f"{c['id']} ranked lower ({c['rank']})" for c in ranked[1:]]
+    if len(ranked) > 1:
+        chosen += f", chosen over {ranked[1]['id']} for its {advantage(ranked[0], ranked[1])}"
+    others = [f"{c['id']} ranked lower ({c['reason']})" for c in ranked[1:]]
     others += [f"{c['id']} filtered out ({c['reason']})" for c in filtered]
     db.log(conn, requester_id, "discover", "; ".join([chosen, *others]))
     return {"ranked": ranked, "filtered": filtered}

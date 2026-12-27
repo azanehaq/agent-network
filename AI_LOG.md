@@ -7,12 +7,15 @@ Only real events. AI tool used: Claude Code.
 - **AI suggested** the Guarantor System (zamanat) idea. It was not my own idea.
 - **AI got wrong:** its plan relied on a newcomer overclaiming skills to win a task from a
   founder. With equal skills a newcomer (30) can never outrank a founder (80).
-- **I changed:** added a capacity rule, so a busy agent is filtered out and discovery picks the
-  newcomer by itself. The demos must print this setup openly.
-- **I changed:** the bad_work attack must say how the bad agent got its guarantor and show the
-  guarantor's score. The fake_reviews attack must also run with fake accounts that have one.
-- **I changed:** a newcomer becomes "proven" after 3 verified good tasks.
-- **I asked for** the re-registration weakness to be documented.
+- **A second AI assistant (Claude chat) suggested** the 6 plan changes below, including spotting
+  the mistake above. I reviewed and approved them; they were not my own ideas.
+  1. A capacity rule: a busy agent is filtered out, so discovery picks the newcomer by itself. The
+     demos print this setup openly.
+  2. bad_work says how the bad agent got its guarantor and shows the guarantor's score.
+  3. fake_reviews also runs with fake accounts that did get a guarantor.
+  4. A newcomer becomes "proven" after 3 verified good tasks, and vouching uses the usable score.
+  5. A replayed message brings no penalty to the original signer.
+  6. The re-registration weakness must be documented.
 
 ## Phase A: identity, profiles, discovery, teamwork
 - **AI did:** wrote the code, the made-up sales data and the tests.
@@ -20,3 +23,15 @@ Only real events. AI tool used: Claude Code.
   regions add up to 110,960, a separate awk calculation agreed, and the test was corrected.
 - **AI got wrong:** its first version did not guard against `NaN` or a non-text `source_task`
   in messages. It found this while reviewing its own code, then added checks and a test.
+
+## Phase B: trust, Guarantor System, attacks
+- **AI did:** wrote the scoring, vouching, the guarantor demo, the three attacks and the tests.
+- **AI got wrong:** in its Phase A demo only one agent had each skill, so discovery never compared
+  anyone. The Phase B instructions asked for a second honest candidate; `generalist` was added.
+- **AI got wrong:** the first fake_reviews verdict text said a high score alone lets an agent
+  vouch. It does not, a proven record is also needed. AI noticed this and corrected the text.
+- **AI got wrong:** the first impersonation script would have crashed, not reported GOT THROUGH, if
+  the forgery had worked. A test that switches signature checks off exposed this; it was fixed.
+- **AI decided:** only normal-risk work for a founder or proven agent counts towards "proven".
+  Otherwise low-risk tasks or friendly accounts could skip the need for a guarantor.
+- **Reported as is:** fake_reviews with a fooled guarantor is PARTIAL. The attack was not weakened.
