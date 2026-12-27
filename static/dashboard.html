@@ -43,6 +43,7 @@
   .warn { color:var(--warn); font-weight:600; }
   #runs { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:20px; }
   #runs button { border-color:var(--blue); background:var(--blue); color:#fff; }
+  #configured { flex-basis:100%; }
   #runs button.attack { background:var(--card); color:var(--blue); }
   #stage { display:grid; grid-template-columns:3fr 2fr; gap:18px; }
   #stage > div { min-width:0; }
@@ -83,6 +84,7 @@
     <button data-run="fake_reviews" class="attack">Attack: Fake reviews</button>
     <button data-run="bad_work" class="attack">Attack: Bad work</button>
     <span id="progress" role="status"></span>
+    <span id="configured" class="soft"></span>
   </div>
   <div id="stage">
     <div><h2>Network map</h2><div id="map" class="panel"></div></div>
@@ -292,13 +294,15 @@ function render(state) {
   for (const button of document.querySelectorAll("[data-run]")) button.disabled = !token || running || globalStop;
   $("progress").textContent = running ? `Running: ${runName(state.run.name)}` : "";
   $("global").disabled = !token;
+  $("configured").textContent = `Normal demo uses ${state.configured_mode}. `
+    + "Guarantor demo and attacks always use mock, so results are repeatable.";
   draw("map", [state.agents, state.tasks.map(t => t.status), state.vouches, globalStop], () => drawMap(state));
   // A terminal command may have started a new network since the last run from this page.
   const run = running || state.run?.network === state.activity[0]?.at ? state.run : null;
   const report = state.tasks.filter(t => t.kind === "write_report" && t.result).at(-1);
   draw("result", [run, report?.status], () => drawResult(run, report));
   const writer = state.agents.find(a => a.skills.includes("write_report"));
-  $("mode").textContent = writer ? `Writer mode: ${writer.engine}` : "";
+  $("mode").textContent = writer ? `Last run: ${writer.engine}` : "";
   draw("agents", [state.agents, state.vouches, token], () => state.agents.length
     ? state.agents.map(agent => agentCard(agent, state.vouches))
     : el("div", {className: "empty", textContent: "No agents yet."}));

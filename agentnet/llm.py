@@ -56,15 +56,30 @@ def prompt(totals, problems):
     return text
 
 
+def setting(name, default=""):
+    return os.environ.get(name, "").strip() or default
+
+
+def configured_mode():
+    """What the normal demo would use, for people to read. It never contains the key."""
+    mode = setting("LLM_MODE", "mock").lower()
+    if mode == "mock":
+        return MockLLM.mode
+    if mode != "real":
+        return "an invalid LLM_MODE setting"
+    model = setting("GEMINI_MODEL", DEFAULT_MODEL)
+    return f"real LLM ({model})" if setting("GEMINI_API_KEY") else "real LLM, but no key is set"
+
+
 def get_llm():
     """Read the mode from .env. Never fall back to mock silently: say what is wrong instead."""
-    mode = os.environ.get("LLM_MODE", "mock").strip().lower() or "mock"
+    mode = setting("LLM_MODE", "mock").lower()
     if mode == "mock":
         return MockLLM()
     if mode != "real":
         raise WriterFailed(f"LLM_MODE is '{mode}', it must be 'mock' or 'real'.")
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    api_key = setting("GEMINI_API_KEY")
     if not api_key:
         raise WriterFailed("LLM_MODE is 'real' but GEMINI_API_KEY is empty. "
                            "Put your key in the .env file, or set LLM_MODE=mock.")
-    return GeminiLLM(api_key, os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL)
+    return GeminiLLM(api_key, setting("GEMINI_MODEL", DEFAULT_MODEL))

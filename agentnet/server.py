@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import config, db, identity, messages, runs, trust, verifier
+from . import config, db, identity, llm, messages, runs, trust, verifier
 
 app = FastAPI(title="Social Network for AI Agents")
 
@@ -145,6 +145,7 @@ def state():
     with db.transaction() as conn:
         return {
             "run": runs.latest(),
+            "configured_mode": llm.configured_mode(),
             "tasks_to_be_proven": config.TASKS_TO_BE_PROVEN,
             "global_stop": db.globally_stopped(conn),
             "agents": [{**agent, "usable_score": trust.usable(conn, agent),

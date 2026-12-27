@@ -96,3 +96,17 @@ def test_real_mode_without_a_key_is_explained(http, human, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "")
     start(http, human, "demo")
     assert "GEMINI_API_KEY is empty" in wait_until_done(http)["error"]
+
+
+@pytest.mark.parametrize("mode, key, shown", [
+    ("", "", "mock LLM"),
+    ("real", "very-secret-key", "real LLM (test-model)"),
+    ("real", "", "real LLM, but no key is set"),
+    ("typo", "very-secret-key", "an invalid LLM_MODE setting")])
+def test_the_page_shows_the_configured_mode_but_never_the_key(http, monkeypatch, mode, key, shown):
+    monkeypatch.setenv("LLM_MODE", mode)
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+    monkeypatch.setenv("GEMINI_MODEL", "test-model")
+    response = http.get("/state")
+    assert response.json()["configured_mode"] == shown
+    assert "very-secret-key" not in response.text
