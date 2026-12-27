@@ -102,7 +102,8 @@ guarantor's points. Three good tasks unlock them. One failure loses them for goo
 - The server and its verifier must be trusted, and the verifier understands only this sales task.
 - The verifier checks labelled facts and every digit, but not claims written in words.
 - An agent that accepts work and never delivers stays busy and is not punished.
-- The Gemini path was tested with a fake client and an invalid key, not yet with a valid key.
+- The normal demo was run once with a real Gemini key (`gemini-3.5-flash-lite`). It passed the verifier
+  on the first attempt.
 
 ## Code map
 

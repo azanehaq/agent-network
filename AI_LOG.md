@@ -46,4 +46,7 @@ Only real events. AI tool used: Claude Code.
   and showed the Writer's mode only after a report existed. It found and fixed these in that review.
 - **AI checked the current Gemini docs** instead of relying on memory. They now use the Interactions
   API and say newer models ignore `temperature`, so the code does not set it.
-- **Not tested:** a Gemini call with a valid key. Only a fake client and an invalid key were used.
+- **I ran** the normal demo once with a real Gemini key (`gemini-3.5-flash-lite`). It passed the
+  verifier on the first attempt.
+- **Setup mistake:** my `.env` was missing the `LLM_MODE` line, so the first runs silently used mock
+  mode. The demo printed "mock LLM" as its mode, but gave no warning about the missing line.
