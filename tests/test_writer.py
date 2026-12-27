@@ -39,7 +39,7 @@ def test_a_wrong_number_is_retried_once_with_the_reason():
 
 def test_two_wrong_drafts_fail_honestly(capsys):
     model, calls = gemini(WRONG, WRONG)
-    assert scenarios.demo(llm=model) is None
+    assert not scenarios.demo(llm=model)["ok"]
     output = capsys.readouterr().out
     assert len(calls) == 2
     assert "JOB NOT FINISHED" in output and "FINAL REPORT" not in output
@@ -48,7 +48,7 @@ def test_two_wrong_drafts_fail_honestly(capsys):
 
 def test_an_api_error_is_clear_and_never_shows_the_key(capsys):
     model, _ = gemini(RuntimeError("bad request with secret-key inside"))
-    assert scenarios.demo(llm=model) is None
+    assert not scenarios.demo(llm=model)["ok"]
     output = capsys.readouterr().out
     assert "Gemini call failed" in output and "secret-key" not in output
 

@@ -41,6 +41,28 @@
   td.nowrap { white-space:nowrap; }
   .good { color:var(--good); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
   .warn { color:var(--warn); font-weight:600; }
+  #runs { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:20px; }
+  #runs button { border-color:var(--blue); background:var(--blue); color:#fff; }
+  #runs button.attack { background:var(--card); color:var(--blue); }
+  #stage { display:grid; grid-template-columns:3fr 2fr; gap:18px; }
+  #stage > div { min-width:0; }
+  #map, #result { height:560px; }
+  #map svg { display:block; width:100%; min-width:680px; height:510px; }
+  #map text { font:600 15px "Segoe UI",system-ui,sans-serif; fill:var(--ink); text-anchor:middle; }
+  .node { fill:var(--card); stroke:var(--blue); stroke-width:3; }
+  .node.penalised { stroke:var(--warn); } .node.stopped { stroke:var(--bad); fill:#fbe9e7; }
+  .work { stroke:#8b95a5; stroke-width:3; fill:none; }
+  .vouch { stroke:#7a3fb0; stroke-width:3; stroke-dasharray:3 7; stroke-linecap:round; fill:none; }
+  .vouch.lost { stroke:var(--bad); }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 18px; padding:8px 14px 0; font-size:14px; }
+  .legend svg, #map .legend svg { display:inline-block; width:34px; min-width:0; height:20px; vertical-align:-5px; margin-right:5px; }
+  #result { padding:14px 16px; }
+  #result h3 { font-size:17px; margin:0 0 6px; } #result h3:not(:first-child) { margin-top:22px; }
+  #result ol { padding-left:22px; margin:10px 0; } #result li { margin-bottom:8px; }
+  #result pre { padding:8px 0; } #result p { margin:6px 0; white-space:pre-line; }
+  #result table { margin:8px 0; } #result th, #result td { padding:5px 8px 5px 0; position:static; }
+  .verdict { display:inline-block; padding:5px 14px; border-radius:6px; color:#fff; font-size:19px; font-weight:700; }
+  @media (max-width:1000px) { #stage { grid-template-columns:1fr; } #result { height:auto; max-height:560px; } }
   .empty { padding:14px; color:var(--soft); }
   pre { margin:0; padding:14px 16px; font:15px/1.5 Consolas,monospace; white-space:pre-wrap; }
 </style>
@@ -54,15 +76,37 @@
 </header>
 <main>
   <p id="notice" class="bad" role="alert"></p>
+  <div id="runs" role="group" aria-label="Start a run">
+    <button data-run="demo">Normal demo</button>
+    <button data-run="guarantor">Guarantor demo</button>
+    <button data-run="impersonation" class="attack">Attack: Impersonation</button>
+    <button data-run="fake_reviews" class="attack">Attack: Fake reviews</button>
+    <button data-run="bad_work" class="attack">Attack: Bad work</button>
+    <span id="progress" role="status"></span>
+  </div>
+  <div id="stage">
+    <div><h2>Network map</h2><div id="map" class="panel"></div></div>
+    <div><h2>Result</h2><div id="result" class="panel" tabindex="0"></div></div>
+  </div>
   <h2>Agents</h2><div id="agents"></div>
   <h2>Guarantor links</h2><div id="vouches" class="panel"></div>
   <h2>Tasks</h2><div id="tasks" class="panel"></div>
   <h2>Activity log, newest first</h2><div id="log" class="panel"></div>
-  <h2>Latest report</h2><div id="report" class="panel"></div>
 </main>
 <script>
-// The human token arrives after '#', which browsers never send to a server.
-const token = new URLSearchParams(location.hash.slice(1)).get("token") || "";
+// The human token arrives after '#', which browsers never send to a server. It is moved out of
+// the address bar into this tab's storage, so a refresh works and a recording does not show it.
+let token = "";
+function readToken() {
+  const fromLink = new URLSearchParams(location.hash.slice(1)).get("token");
+  if (fromLink) {
+    sessionStorage.setItem("token", fromLink);
+    history.replaceState(null, "", location.pathname);
+  }
+  token = sessionStorage.getItem("token") || "";
+  $("notice").textContent = token ? ""
+    : "View only. Open the full link printed by 'python run.py serve' to control the network.";
+}
 const $ = id => document.getElementById(id);
 const shown = {};
 let globalStop = false;
@@ -87,11 +131,15 @@ function table(headings, rows, emptyText) {
     el("tbody", {}, ...rows.map(cells => el("tr", {}, ...cells.map(cell =>
       el("td", typeof cell === "object" ? cell : {textContent: cell}))))));
 }
-async function human(action, agentId) {
+async function human(action, body) {
   const response = await fetch(`/human/${action}`, {method: "POST",
-    headers: {"Content-Type": "application/json", "X-Human-Token": token},
-    body: JSON.stringify({agent_id: agentId})});
-  $("notice").textContent = response.ok ? "" : `Could not ${action}: ${(await response.json()).detail}`;
+    headers: {"Content-Type": "application/json", "X-Human-Token": token}, body: JSON.stringify(body)});
+  if (response.status === 401) {  // the server was restarted and has a new token
+    sessionStorage.removeItem("token");
+    readToken();
+  } else {
+    $("notice").textContent = response.ok ? "" : `Could not ${action}: ${(await response.json()).detail}`;
+  }
   refresh();
 }
 function agentCard(agent, vouches) {
@@ -106,7 +154,7 @@ function agentCard(agent, vouches) {
     el("div", {className: "top"}, el("span", {className: "name", textContent: agent.id}),
       el("button", {className: stopped ? "resume" : "", textContent: stopped ? "Resume" : "Stop",
         disabled: !token, ariaLabel: `${stopped ? "Resume" : "Stop"} ${agent.id}`,
-        onclick: () => human(stopped ? "resume" : "stop", agent.id)})),
+        onclick: () => human(stopped ? "resume" : "stop", {agent_id: agent.id})})),
     el("div", {className: "score"}, agent.score.toFixed(1), el("small", {textContent:
       " / 100" + (locked > 0 ? `, usable ${agent.usable_score.toFixed(1)}` : "")})),
     el("div", {className: "bar"}, bar),
@@ -118,18 +166,142 @@ const tone = {verified: "good", released: "good", failed: "bad", halted: "bad", 
               accepted: "warn", delivered: "warn", offered: "warn", active: "warn"};
 const badge = status => ({textContent: status, className: tone[status] || ""});
 
+// --- Network map ---
+function svg(tag, attributes = {}, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+const MAP = {width: 900, height: 500, x: 450, y: 238, rx: 385, ry: 185, r: 27};
+// One agent sits in the middle: the first, or one with clearly more partners (a boosted agent).
+function pickHub(agents, links) {
+  const partners = id => links.filter(l => l.from === id || l.to === id).length;
+  return agents.reduce((hub, a) => partners(a.id) >= partners(hub.id) + 3 ? a : hub);
+}
+// The others are spread evenly along an ellipse, measured by distance so names do not collide.
+function placeAgents(agents, hub) {
+  const at = t => ({x: MAP.x + MAP.rx * Math.sin(t), y: MAP.y - MAP.ry * Math.cos(t)});
+  const steps = Array.from({length: 721}, (_, i) => at(i * Math.PI / 360)), distance = [0];
+  for (let i = 1; i < steps.length; i++)
+    distance.push(distance[i - 1] + Math.hypot(steps[i].x - steps[i - 1].x, steps[i].y - steps[i - 1].y));
+  const ring = agents.filter(a => a !== hub), places = {[hub.id]: {x: MAP.x, y: MAP.y}};
+  ring.forEach((a, i) => places[a.id] = steps[distance.findIndex(d => d >= distance[720] * i / ring.length)]);
+  return places;
+}
+function workLinks(tasks) {
+  const links = {};
+  for (const task of tasks.filter(t => t.status === "verified")) {
+    const [from, to] = [task.requester, task.worker].sort();
+    (links[from + " " + to] ??= {from, to, count: 0}).count++;
+  }
+  return Object.values(links);
+}
+// Guarantor links are curved, so they never hide a work line between the same two agents. Try
+// wider bends, on both sides, until the curve stays clear of the agent in the middle.
+function curve(a, b, middle) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const bent = bend => ({x: (a.x + b.x) / 2 - (b.y - a.y) / length * bend, y: (a.y + b.y) / 2 + (b.x - a.x) / length * bend});
+  const clear = c => a === middle || b === middle || Array.from({length: 21}, (_, i) => i / 20).every(t =>
+    Math.hypot((1 - t) ** 2 * a.x + 2 * t * (1 - t) * c.x + t * t * b.x - middle.x,
+               (1 - t) ** 2 * a.y + 2 * t * (1 - t) * c.y + t * t * b.y - middle.y - 10) > 70);
+  const start = Math.min(90, length / 3);
+  const c = [start, -start, 150, -150, 210, -210].map(bent).find(clear) || bent(start);
+  return `M${a.x} ${a.y}Q${c.x} ${c.y} ${b.x} ${b.y}`;
+}
+function drawNode(agent, {x, y}, stopped) {
+  const name = agent.id.length > 14 ? agent.id.slice(0, 13) + "…" : agent.id;
+  const marks = [];
+  if (agent.penalised) marks.push(svg("circle", {cx: x + 22, cy: y - 22, r: 11, fill: "var(--warn)"}),
+    svg("text", {x: x + 22, y: y - 17, style: "fill:#fff"}, "!"));
+  if (stopped) marks.push(svg("rect", {x: x - 33, y: y - 33, width: 21, height: 21, rx: 3, fill: "var(--bad)"}),
+    svg("path", {d: `M${x - 26} ${y - 28}v11M${x - 19} ${y - 28}v11`, stroke: "#fff", "stroke-width": 3}));
+  const state = `${agent.id}: score ${agent.score.toFixed(1)}, ${agent.standing}`
+    + (stopped ? ", stopped" : "") + (agent.penalised ? ", penalised" : "");
+  return svg("g", {}, svg("title", {}, state),
+    svg("circle", {cx: x, cy: y, r: MAP.r, class: `node${agent.penalised ? " penalised" : ""}${stopped ? " stopped" : ""}`}),
+    svg("text", {x, y: y + 5}, agent.score.toFixed(1)),
+    // A pale outline keeps the name readable where a line passes behind it.
+    svg("text", {x, y: y + MAP.r + 18, style: "paint-order:stroke;stroke:#fff;stroke-width:5"}, name), ...marks);
+}
+function drawMap(state) {
+  if (!state.agents.length) return el("div", {className: "empty", textContent: "No agents yet. Press a run button above."});
+  const links = workLinks(state.tasks), hub = pickHub(state.agents, links), places = placeAgents(state.agents, hub);
+  const work = links.map(l => svg("line", {class: "work", x1: places[l.from].x, y1: places[l.from].y,
+    x2: places[l.to].x, y2: places[l.to].y}, svg("title", {}, `${l.from} and ${l.to}: ${l.count} verified tasks`)));
+  const vouches = state.vouches.map(v => svg("path", {class: `vouch ${v.status}`,
+    d: curve(places[v.guarantor], places[v.newcomer], places[hub.id])},
+    svg("title", {}, `${v.guarantor} vouches for ${v.newcomer}: ${v.status}`)));
+  const nodes = state.agents.map(a => drawNode(a, places[a.id], state.global_stop || a.status === "stopped"));
+  const key = (text, ...shapes) => el("span", {}, svg("svg", {viewBox: "0 0 34 20", "aria-hidden": "true"}, ...shapes), text);
+  const legend = el("div", {className: "legend"},
+    key("Completed work", svg("path", {class: "work", d: "M1 10H33"})),
+    key("Guarantor link", svg("path", {class: "vouch", d: "M3 10H33"})),
+    key("Guarantor link lost", svg("path", {class: "vouch lost", d: "M3 10H33"})),
+    key("Penalised", svg("circle", {cx: 17, cy: 10, r: 9, fill: "var(--warn)"}),
+      svg("text", {x: 17, y: 15, style: "fill:#fff"}, "!")),
+    key("Stopped", svg("rect", {x: 8, y: 1, width: 18, height: 18, rx: 3, fill: "var(--bad)"}),
+      svg("path", {d: "M14 5v10M20 5v10", stroke: "#fff", "stroke-width": 3})));
+  return [legend, svg("svg", {viewBox: `0 0 ${MAP.width} ${MAP.height}`, role: "img",
+    "aria-label": "Agents, their scores, completed work and guarantor links"}, ...work, ...vouches, ...nodes)];
+}
+
+// --- Result of the latest run ---
+const verdictColor = {"BLOCKED": "var(--good)", "PARTIAL": "var(--warn)", "GOT THROUGH": "var(--bad)"};
+const runName = name => document.querySelector(`[data-run="${name}"]`).textContent;
+function drawReport(report) {
+  return [el("h3", {textContent: "Final report"}),
+    el("div", {className: report.ok ? "good" : "bad", textContent: report.ok
+      ? "Every number passed the verifier" : `Failed: ${report.problems.join("; ")}`}),
+    el("div", {className: "soft", textContent: `By ${report.team.join(", ")}`}),
+    el("pre", {textContent: report.text})];
+}
+function drawPart(part) {
+  const items = [el("h3", {textContent: part.title})];
+  if (part.verdict) {
+    const badge = el("span", {className: "verdict", textContent: part.verdict});
+    badge.style.background = verdictColor[part.verdict];
+    items.push(badge, el("p", {textContent: `Meaning: ${part.meaning}.`}), el("p", {textContent: part.why}));
+  }
+  items.push(table(["Agent", "Score before", "After", "Standing now"], Object.keys(part.before).map(id =>
+    [id, part.before[id].score.toFixed(2), part.after[id].score.toFixed(2), part.after[id].standing]), ""),
+    el("p", {className: "soft", textContent: `Setup: ${part.setup.replaceAll("\n", " ")}`}),
+    el("ol", {}, ...part.steps.map(step => el("li", {}, el("div", {textContent: `Tried: ${step.tried}`}),
+      el("div", {className: "soft", textContent: `Network: ${step.network}`})))));
+  if (part.report) items.push(...drawReport(part.report));
+  return items;
+}
+function drawResult(run, report) {
+  if (!run && report) return [el("h3", {textContent: "Final report, from the terminal"}),
+    el("div", {className: tone[report.status], textContent: `Check: ${report.status}`}),
+    el("pre", {textContent: String(report.result)})];
+  if (!run) return el("div", {className: "soft", textContent: "Press a run button. The result appears here."});
+  if (run.status === "running") return el("div", {textContent: `${runName(run.name)} is running. Watch the map and the activity log.`});
+  if (run.error) return [el("h3", {textContent: `${runName(run.name)}: not finished`}), el("p", {className: "bad", textContent: run.error})];
+  if (run.name === "demo") return drawReport(run.result);
+  return (run.name === "fake_reviews" ? [run.result.a, run.result.b] : [run.result]).flatMap(drawPart);
+}
+
 function render(state) {
   globalStop = state.global_stop;
   $("status").textContent = globalStop ? "Network stopped" : "Network running";
   $("status").className = globalStop ? "bad" : "good";
   $("global").textContent = globalStop ? "Resume network" : "Stop everything";
   $("global").className = globalStop ? "big resume" : "big";
+  const running = state.run?.status === "running";
+  for (const button of document.querySelectorAll("[data-run]")) button.disabled = !token || running || globalStop;
+  $("progress").textContent = running ? `Running: ${runName(state.run.name)}` : "";
+  $("global").disabled = !token;
+  draw("map", [state.agents, state.tasks.map(t => t.status), state.vouches, globalStop], () => drawMap(state));
+  // A terminal command may have started a new network since the last run from this page.
+  const run = running || state.run?.network === state.activity[0]?.at ? state.run : null;
   const report = state.tasks.filter(t => t.kind === "write_report" && t.result).at(-1);
+  draw("result", [run, report?.status], () => drawResult(run, report));
   const writer = state.agents.find(a => a.skills.includes("write_report"));
   $("mode").textContent = writer ? `Writer mode: ${writer.engine}` : "";
-  draw("agents", [state.agents, state.vouches], () => state.agents.length
+  draw("agents", [state.agents, state.vouches, token], () => state.agents.length
     ? state.agents.map(agent => agentCard(agent, state.vouches))
-    : el("div", {className: "empty", textContent: "No agents yet. Run a demo in another terminal."}));
+    : el("div", {className: "empty", textContent: "No agents yet."}));
   draw("vouches", state.vouches, () => table(["Guarantor", "Vouches for", "Good tasks", "Status"],
     state.vouches.map(v => [v.guarantor, v.newcomer, `${v.good_tasks} of ${state.tasks_to_be_proven}`, badge(v.status)]),
     "No one is vouching for anyone."));
@@ -141,18 +313,18 @@ function render(state) {
       {textContent: e.actor, className: "nowrap"},
       {textContent: e.action, className: "nowrap " + (/refused|stop|failed/.test(e.action) ? "bad" : "")},
       e.reason]).reverse(), "Nothing has happened yet."));
-  draw("report", [report?.result, report?.status], () => report
-    ? [el("div", {className: "empty " + tone[report.status], textContent: `Check: ${report.status}${report.note ? ` (${report.note})` : ""}`}),
-       el("pre", {textContent: String(report.result)})]
-    : el("div", {className: "empty", textContent: "No report yet."}));
 }
 async function refresh() {
-  try { render(await (await fetch("/state")).json()); }
-  catch { $("status").textContent = "Server not reachable"; $("status").className = "bad"; }
+  let state;
+  try { state = await (await fetch("/state")).json(); }
+  catch { $("status").textContent = "Server not reachable"; $("status").className = "bad"; return; }
+  render(state);
 }
-$("global").onclick = () => human(globalStop ? "resume" : "stop", null);
-$("global").disabled = !token;
-if (!token) $("notice").textContent = "View only. Open the full link printed by 'python run.py serve' to stop agents.";
+$("global").onclick = () => human(globalStop ? "resume" : "stop", {agent_id: null});
+for (const button of document.querySelectorAll("[data-run]"))
+  button.onclick = () => human("run", {name: button.dataset.run});
+addEventListener("hashchange", () => { readToken(); refresh(); });
+readToken();
 refresh();
 setInterval(refresh, 1000);
 </script>

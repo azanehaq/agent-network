@@ -61,6 +61,10 @@ TASKS = {
 }
 PERMISSIONS = {"request_work", "read_sales_data", "write_reports"}
 
+# --- Dashboard runs: seconds between steps, so people can follow and press Stop. ---
+RUN_PAUSES = {"demo": 1.2, "guarantor": 0.4, "impersonation": 1.2, "fake_reviews": 0.12,
+              "bad_work": 0.7}
+
 # --- What an attack verdict means. Computed from scores and task state after the attack. ---
 VERDICTS = {
     "BLOCKED": "the attacker gained nothing and the network's work stayed correct",

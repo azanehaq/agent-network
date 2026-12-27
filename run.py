@@ -5,6 +5,7 @@ import sys
 import uvicorn
 
 from agentnet import attacks, config, db, llm, scenarios
+from agentnet.agents import Refused
 
 
 def serve(port):
@@ -35,13 +36,15 @@ def main():
         except llm.WriterFailed as error:
             sys.exit(f"CANNOT START: {error}")
         report = scenarios.demo(args.slow, writer_llm)
-        sys.exit(0 if report and report["ok"] else 1)
+        sys.exit(0 if report["ok"] else 1)
     elif args.command == "serve":
         serve(args.port)
-    elif args.command == "guarantor":
-        scenarios.guarantor()
     else:
-        getattr(attacks, args.command)()
+        run = scenarios.guarantor if args.command == "guarantor" else getattr(attacks, args.command)
+        try:
+            run()
+        except Refused as error:
+            sys.exit(f"NOT FINISHED: {error}")
 
 
 if __name__ == "__main__":

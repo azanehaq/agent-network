@@ -6,3 +6,5 @@ __pycache__/
 .pytest_cache/
 # The hackathon brief belongs to the organisers
 *.pdf
+# Word lock files
+~$*

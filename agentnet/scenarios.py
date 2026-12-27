@@ -6,14 +6,15 @@ from fastapi.testclient import TestClient
 from . import config, db
 from .agents import Analyst, BadAnalyst, Coordinator, Generalist, Refused, Writer
 from .llm import MockLLM, WriterFailed
-from .server import app
 
 
 # --- Building blocks, shared with the attacks -----------------------------
 
-def new_network():
+def new_network(pause=0):
+    """An empty network and a client for its API. With a pause, each step is shown slowly."""
+    from .server import app  # here, because the server itself imports this module to start runs
     db.reset()
-    return TestClient(app)
+    return SlowClient(TestClient(app), pause) if pause else TestClient(app)
 
 
 class SlowClient:
@@ -83,6 +84,45 @@ def print_log(http, only=None, since=0):
     return len(entries)
 
 
+def snapshot(http, *agent_ids):
+    return {agent_id: agent_state(http, agent_id) for agent_id in agent_ids}
+
+
+def find_reason(http, actor, action, task_id=None):
+    """The latest logged reason for something that really happened."""
+    return next(e["reason"] for e in reversed(state(http)["activity"])
+                if e["actor"] == actor and e["action"] == action and task_id in (None, e["task_id"]))
+
+
+class Story:
+    """Prints what was tried and what the network answered, and keeps it for the dashboard."""
+
+    def __init__(self, title, setup):
+        self.title, self.setup, self.steps = title, setup, []
+        print(f"SETUP: {setup}")
+
+    def heading(self):
+        print("\nWHAT WAS TRIED AND HOW THE NETWORK RESPONDED")
+
+    def add(self, tried, network):
+        self.steps.append({"tried": tried, "network": network})
+        print(f"  tried:    {tried}\n  network:  {network}")
+
+    def attempt(self, tried, action):
+        """Do it, and record the real answer. Returns None if the network refused."""
+        try:
+            answer = action()
+        except Refused as error:
+            self.add(tried, f"REFUSED, {error}")
+            return None
+        self.add(tried, "ACCEPTED")
+        return answer
+
+    def result(self, before, after):
+        return {"title": self.title, "setup": self.setup, "steps": self.steps,
+                "before": before, "after": after}
+
+
 def print_scores(http):
     print("\nSCORES")
     for agent in state(http)["agents"]:
@@ -93,9 +133,8 @@ def print_scores(http):
 # --- Demos ----------------------------------------------------------------
 
 def demo(slow=0, llm=None):
-    http = new_network()
+    http = new_network(slow)
     if slow:
-        http = SlowClient(http, slow)
         print(f"SLOW MODE: {slow:g} seconds between steps. Stop an agent on the dashboard any time.")
     coordinator, analyst, writer = founders(http, llm)
     generalist = Generalist(http, "generalist", "owner-dania")
@@ -109,30 +148,38 @@ def demo(slow=0, llm=None):
         report = coordinator.run_job(working([analyst, generalist, writer]))
     except (Refused, WriterFailed) as error:
         print(f"\nJOB NOT FINISHED: {error}")
-        report = None
+        report = {"ok": False, "error": str(error)}
     if not slow:
         print("\nACTIVITY LOG")
         print_log(http)
     print_scores(http)
-    if report:
-        print(f"\nFINAL REPORT by {', '.join(report['team'])}"
-              f" (verifier: {'PASSED' if report['ok'] else report['problems']})\n")
-        print(report["text"])
+    if "text" in report:
+        print_report(report)
     return report
 
 
-def guarantor():
+def print_report(report):
+    print(f"\nFINAL REPORT by {', '.join(report['team'])}"
+          f" (verifier: {'PASSED' if report['ok'] else report['problems']})\n")
+    print(report["text"])
+
+
+def guarantor(pause=0):
     """A newcomer is vouched for and proves itself; a second one fails and costs its guarantor."""
-    http = new_network()
+    http = new_network(pause)
     coordinator, analyst, writer = founders(http)
     backoffice = newcomer(http, Coordinator, "backoffice", "owner-esha")
     nadia = newcomer(http, Analyst, "nadia", "owner-farah")
     make_busy(backoffice, analyst, "other-work-1")
-    print("SETUP: the founders are seeded as trusted. The founding analyst is busy with a real\n"
-          "task from 'backoffice' for the whole demo, so discovery has to look elsewhere.")
+    story = Story("Guarantor demo",
+                  "the founders are seeded as trusted. The founding analyst is busy with a real\n"
+                  "task from 'backoffice' for the whole demo, so discovery has to look elsewhere.")
+    before = snapshot(http, "nadia", "writer")
 
     print("\n1. NADIA HAS NO GUARANTOR")
-    coordinator.send("discover", kind="compute_totals", job_id="before-vouch")
+    found = coordinator.send("discover", kind="compute_totals", job_id="before-vouch")
+    story.add("find normal work for nadia, who has no guarantor",
+              next(f"filtered out: {c['reason']}" for c in found["filtered"] if c["id"] == "nadia"))
     coordinator.delegate("small-job", "count_orders", working([nadia]))
     seen = print_log(http)
 
@@ -140,24 +187,34 @@ def guarantor():
     writer.send("vouch", "nadia")
     for number in range(1, config.TASKS_TO_BE_PROVEN + 1):
         coordinator.delegate(f"job-{number}", "compute_totals", working([nadia]))
+    story.add("writer vouches for nadia, who then does 3 good tasks",
+              f"nadia is now '{agent_state(http, 'nadia')['standing']}'; writer's usable score "
+              + find_reason(http, "writer", "usable score"))
     seen = print_log(http, since=seen)
 
     print("\n3. THE WRITER VOUCHES FOR OMAR, WHOSE WORK IS WRONG")
     print("  (Nadia is also busy now, and finishes while Omar works, so she can take over.)")
     omar = newcomer(http, BadAnalyst, "omar", "owner-gul")
+    before |= snapshot(http, "omar")
     make_busy(backoffice, nadia, "other-work-2")
     writer.send("vouch", "omar")
 
-    def omar_then_nadia():
+    def everyone_works():
         omar.step()
         if nadia_is_busy():
             finish(nadia, "other-work-2")
-        nadia.step()
+        working([nadia, writer])()
 
     def nadia_is_busy():
         return any(t["id"] == "other-work-2" and t["status"] == "accepted"
                    for t in state(http)["tasks"])
 
-    coordinator.delegate("job-omar", "compute_totals", omar_then_nadia)
+    report = coordinator.run_job(everyone_works)
+    story.add("writer vouches for omar, who delivers wrong totals",
+              find_reason(http, "verifier", "failed") + "; writer "
+              + next(e["reason"] for e in state(http)["activity"]
+                     if e["actor"] == "writer" and "'omar' failed" in e["reason"]))
     print_log(http, since=seen)
     print_scores(http)
+    print_report(report)
+    return {**story.result(before, snapshot(http, *before)), "report": report}

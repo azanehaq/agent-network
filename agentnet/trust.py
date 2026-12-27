@@ -53,7 +53,8 @@ def change_score(conn, agent_id, points, reason, task_id=None):
     agent = db.get_agent(conn, agent_id)
     before = agent["score"]
     after = min(100, max(0, before + points))
-    conn.execute("UPDATE agents SET score=? WHERE id=?", (after, agent_id))
+    conn.execute("UPDATE agents SET score=?, penalised = penalised OR ? WHERE id=?",
+                 (after, points < 0, agent_id))
     db.log(conn, agent_id, "score", f"{show(before)} -> {show(after)}: {reason}", task_id)
     was_trusted, is_trusted = established(agent), established({**agent, "score": after})
     if was_trusted and not is_trusted:

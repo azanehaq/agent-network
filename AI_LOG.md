@@ -4,9 +4,6 @@ Only real events. AI tool used: Claude Code.
 
 ## Planning
 - **AI did:** read the brief, proposed the file structure, reputation formula and message flow.
-- **AI suggested** the Guarantor System (zamanat) idea. It was not my own idea.
-- **AI got wrong:** its plan relied on a newcomer overclaiming skills to win a task from a
-  founder. With equal skills a newcomer (30) can never outrank a founder (80).
 - **A second AI assistant (Claude chat) suggested** the 6 plan changes below, including spotting
   the mistake above. I reviewed and approved them; they were not my own ideas.
   1. A capacity rule: a busy agent is filtered out, so discovery picks the newcomer by itself. The
@@ -50,3 +47,15 @@ Only real events. AI tool used: Claude Code.
   verifier on the first attempt.
 - **Setup mistake:** my `.env` was missing the `LLM_MODE` line, so the first runs silently used mock
   mode. The demo printed "mock LLM" as its mode, but gave no warning about the missing line.
+
+## Browser controls
+- **I asked for** run buttons, a result panel, a network map and hiding the token from the address bar.
+- **AI did:** built them on the same functions as the terminal commands, and tested all five buttons,
+  a second click, and Stop during a run, both with tests and in a real browser.
+- **AI got wrong:** while comparing outputs it ran the normal demo without forcing mock mode. My `.env`
+  was set to real, so this made one unplanned Gemini call. It passed on the first attempt. That makes
+  two real runs in total. AI used mock mode for all later checks.
+- **AI noticed:** an attack interrupted by a human Stop could have been given a false verdict, for
+  example GOT THROUGH. Such a run now ends without a verdict.
+- **AI got wrong:** the first map drew a guarantor link behind the coordinator, as if it were linked,
+  and the new result panel first dropped reports from terminal demos. Both were fixed.

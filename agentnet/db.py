@@ -10,7 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
     id TEXT PRIMARY KEY, owner TEXT, engine TEXT, skills TEXT, permissions TEXT,
     public_key TEXT UNIQUE, score REAL, founder INTEGER, status TEXT DEFAULT 'active',
-    good_tasks INTEGER DEFAULT 0);
+    good_tasks INTEGER DEFAULT 0, penalised INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, job_id TEXT, kind TEXT, requester TEXT, worker TEXT,
     status TEXT, inputs TEXT, result TEXT, note TEXT, rewarded INTEGER DEFAULT 0);
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS activity (
     id INTEGER PRIMARY KEY, at REAL, actor TEXT, action TEXT, task_id TEXT, reason TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 """
-SCHEMA_VERSION = 4  # raise this when SCHEMA changes: an older demo database is then cleared
+SCHEMA_VERSION = 5  # raise this when SCHEMA changes: an older demo database is then cleared
 TABLES = ["agents", "tasks", "messages", "reviews", "vouches", "activity", "settings"]
 
 

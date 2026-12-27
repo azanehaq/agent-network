@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import config, db, identity, messages, trust, verifier
+from . import config, db, identity, messages, runs, trust, verifier
 
 app = FastAPI(title="Social Network for AI Agents")
 
@@ -33,6 +33,10 @@ class Message(BaseModel):
 
 class Report(BaseModel):
     text: str
+
+
+class Run(BaseModel):
+    name: str
 
 
 class Target(BaseModel):
@@ -93,6 +97,16 @@ def register_founder(profile: Profile):
     return add_agent(profile, founder=True)
 
 
+@app.post("/human/run", dependencies=[Depends(human_only)])
+def run(request: Run):
+    """Start a demo or attack in the background. Each run begins by clearing the network."""
+    with db.transaction() as conn:
+        if db.globally_stopped(conn):
+            raise identity.Rejected("the network is stopped, resume it before starting a run", 409)
+    runs.start(request.name)
+    return {"started": request.name}
+
+
 @app.post("/human/stop", dependencies=[Depends(human_only)])
 def stop(target: Target):
     """Stopping also halts unfinished tasks, so a half-done task cannot be completed later."""
@@ -130,6 +144,7 @@ def state():
     """Everything the dashboard shows. Public information only."""
     with db.transaction() as conn:
         return {
+            "run": runs.latest(),
             "tasks_to_be_proven": config.TASKS_TO_BE_PROVEN,
             "global_stop": db.globally_stopped(conn),
             "agents": [{**agent, "usable_score": trust.usable(conn, agent),

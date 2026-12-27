@@ -28,6 +28,23 @@ python -m pip install -r requirements.txt
 
 No API key is needed. Everything runs in mock mode by default.
 
+## Show everything from the browser
+
+Run `python run.py serve` and open the full link it prints. The part after `#` is the human token.
+The page moves it out of the address bar, and refreshing the tab still works. Without the token the
+page is view-only. After restarting the server, open the new link.
+
+- **Run buttons** start the same five demos and attacks as the terminal, with short pauses. One run
+  at a time. Each clears the network first.
+- **Result** shows the final report, or for an attack: what was tried, how the network responded,
+  the scores before and after, and the verdict.
+- **Network map** shows agents, scores, completed work, guarantor links, and who is penalised or
+  stopped.
+- **Stop** works during a run, for one agent or everything. An attack stopped by a human gets no
+  verdict. If the whole network is stopped, resume it before the next run.
+
+Do not start a terminal demo while a browser run is in progress: both use the same database.
+
 ## Commands
 
 | Command | What it shows |
@@ -39,19 +56,18 @@ No API key is needed. Everything runs in mock mode by default.
 | `python run.py fake_reviews` | Attack 2: extra accounts boost one agent, without and with a guarantor |
 | `python run.py bad_work` | Attack 3: deliver wrong totals as if they were correct |
 | `python run.py serve` | The dashboard. `--port 8001` uses another port. |
-| `python -m pytest` | All tests (one to two minutes) |
+| `python -m pytest` | All tests (two to three minutes) |
 
 Every demo and attack clears the demo database first, so any order and any repeat gives the same
 result.
 
 ## Stop an agent in the middle of a task
 
-1. Terminal 1: `python run.py serve`, then open the full link it prints. The part after `#` is the
-   human token. Without it the dashboard is view-only.
-2. Terminal 2: `python run.py demo --slow`
+1. Terminal 1: `python run.py serve`, then open the full link it prints.
+2. Press **Normal demo**, or in terminal 2 run `python run.py demo --slow`.
 3. When a task shows `accepted`, press **Stop** on the analyst, or **Stop everything**.
 
-The task becomes `halted`, the demo ends with `JOB NOT FINISHED`, and nobody loses reputation.
+The task becomes `halted`, the demo ends as not finished, and nobody loses reputation.
 Resuming lets the agent take new work. A halted task stays halted. Starting a new demo clears stops.
 
 ## Attack results
@@ -71,7 +87,7 @@ Verdicts are computed from scores and task state after the attack:
 ## Real LLM for the Writer (optional)
 
 Copy `.env.example` to `.env`, then set `LLM_MODE=real` and your `GEMINI_API_KEY` in it. Only
-`run.py demo` uses it. The other demo, the attacks and the tests always use mock. The mode is
+the normal demo uses it, from the terminal or the browser. The other demo, the attacks and the tests always use mock. The mode is
 printed by the demo and shown on the dashboard.
 
 The verifier checks every number either way. If the draft is wrong, the Writer retries once. If it
@@ -102,8 +118,8 @@ guarantor's points. Three good tasks unlock them. One failure loses them for goo
 - The server and its verifier must be trusted, and the verifier understands only this sales task.
 - The verifier checks labelled facts and every digit, but not claims written in words.
 - An agent that accepts work and never delivers stays busy and is not punished.
-- The normal demo was run once with a real Gemini key (`gemini-3.5-flash-lite`). It passed the verifier
-  on the first attempt.
+- The normal demo was run only twice with a real Gemini key (`gemini-3.5-flash-lite`). Both runs passed
+  the verifier on the first attempt.
 
 ## Code map
 
@@ -119,5 +135,6 @@ guarantor's points. Three good tasks unlock them. One failure loses them for goo
 | `agentnet/server.py` | HTTP API, human stop and resume |
 | `agentnet/agents.py` | Coordinator, Analyst, Writer and the bad analyst |
 | `agentnet/llm.py` | Mock and Gemini |
+| `agentnet/runs.py` | Runs started from the browser |
 | `agentnet/scenarios.py`, `agentnet/attacks.py` | Demos and attacks |
 | `static/dashboard.html` | Dashboard |
