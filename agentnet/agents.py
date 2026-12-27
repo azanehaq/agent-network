@@ -14,6 +14,7 @@ class Refused(Exception):
 
 class Agent:
     skills, permissions = [], []
+    engine = "plain code"
 
     def __init__(self, http, agent_id, owner):
         self.http, self.id, self.owner = http, agent_id, owner
@@ -22,7 +23,7 @@ class Agent:
     def register(self, human_token=None):
         """With a human token this agent is seeded as a founder, otherwise it is a newcomer."""
         profile = identity.sign({
-            "id": self.id, "owner": self.owner, "skills": self.skills,
+            "id": self.id, "owner": self.owner, "engine": self.engine, "skills": self.skills,
             "permissions": self.permissions, "public_key": identity.public_key(self.key),
         }, self.key)
         if human_token:
@@ -41,6 +42,10 @@ class Agent:
     def post_message(self, message):
         return self._post("/messages", message)
 
+    def check(self, report):
+        """Ask the network's verifier what is wrong with a report. An empty list means nothing."""
+        return self._post("/check-report", {"text": report})["problems"]
+
     def _post(self, path, content, headers=None):
         response = self.http.post(path, json=content, headers=headers)
         if response.status_code != 200:
@@ -50,11 +55,13 @@ class Agent:
 
 class Worker(Agent):
     """Accepts offers from its inbox, does the work, delivers it."""
+    note = ""  # sent with the delivery and shown to humans
 
     def step(self):
         for task in self.send("inbox")["offers"]:
             self.send("accept", task["requester"], task["id"])
-            self.send("deliver", task["requester"], task["id"], result=self.do(task))
+            result = self.do(task)
+            self.send("deliver", task["requester"], task["id"], result=result, note=self.note)
 
     def do(self, task):
         raise NotImplementedError
@@ -100,9 +107,18 @@ class Writer(Worker):
     def __init__(self, http, agent_id, owner, llm):
         super().__init__(http, agent_id, owner)
         self.llm = llm
+        self.engine = llm.mode
 
     def do(self, task):
-        return self.llm.write(task["inputs"])
+        """Check the draft before delivering. Retry once, then deliver what there is: the
+        network's verifier decides, and a wrong report fails openly."""
+        text = self.llm.write(task["inputs"])
+        problems = self.check(text)
+        self.note = f"{self.llm.mode}, 1 attempt"
+        if problems:
+            text = self.llm.write(task["inputs"], problems)
+            self.note = f"{self.llm.mode}, 2 attempts, first draft failed: {'; '.join(problems)}"
+        return text
 
 
 class Coordinator(Agent):
@@ -115,8 +131,8 @@ class Coordinator(Agent):
         totals = self.delegate(job_id, "compute_totals", let_others_work)
         report = self.delegate(job_id, "write_report", let_others_work, source_task=totals["id"])
         text = report["result"]
-        check = self._post("/check-report", {"text": text})
-        return {"text": text, "ok": check["ok"], "problems": check["problems"],
+        problems = self.check(text)
+        return {"text": text, "ok": not problems, "problems": problems,
                 "team": [self.id, totals["worker"], report["worker"]]}
 
     def delegate(self, job_id, kind, let_others_work, **extra):

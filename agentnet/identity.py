@@ -64,9 +64,9 @@ def register(conn, profile, founder=False):
 
     score = config.FOUNDER_SCORE if founder else config.NEWCOMER_SCORE
     conn.execute(
-        "INSERT INTO agents (id, owner, skills, permissions, public_key, score, founder)"
-        " VALUES (?,?,?,?,?,?,?)",
-        (agent_id, profile["owner"], json.dumps(profile["skills"]),
+        "INSERT INTO agents (id, owner, engine, skills, permissions, public_key, score, founder)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (agent_id, profile["owner"], profile["engine"], json.dumps(profile["skills"]),
          json.dumps(profile["permissions"]), profile["public_key"], score, int(founder)))
     label = "founder, seeded as trusted by a human" if founder else "newcomer"
     db.log(conn, agent_id, "register", f"{label}; owner {profile['owner']}; starts at {score}")

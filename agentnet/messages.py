@@ -147,9 +147,11 @@ def on_read_data(conn, sender, message):
 
 def on_deliver(conn, sender, message):
     task = need_task(conn, message, sender, ["worker"], "accepted")
-    conn.execute("UPDATE tasks SET status='delivered', result=? WHERE id=?",
-                 (json.dumps(message["body"].get("result")), task["id"]))
-    db.log(conn, sender["id"], "deliver", f"delivered {task['kind']}, not checked yet", task["id"])
+    note = str(message["body"].get("note", ""))[:200]
+    conn.execute("UPDATE tasks SET status='delivered', result=?, note=? WHERE id=?",
+                 (json.dumps(message["body"].get("result")), note, task["id"]))
+    db.log(conn, sender["id"], "deliver", f"delivered {task['kind']}, not checked yet"
+           + (f" ({note})" if note else ""), task["id"])
     return {"status": "delivered"}
 
 

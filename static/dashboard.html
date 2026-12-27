@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Social Network for AI Agents</title>
+<style>
+  :root { --ink:#1b1f27; --soft:#5a6270; --line:#dfe3e9; --page:#f5f6f8; --card:#fff;
+          --blue:#1f5fbf; --track:#dce6f5; --good:#1a7340; --bad:#b3261e; --warn:#8a5a00; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.45 "Segoe UI",system-ui,sans-serif; }
+  header { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center;
+           padding:12px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+  h1 { font-size:21px; margin:0 auto 0 0; }
+  h2 { font-size:18px; margin:26px 0 10px; }
+  main { max-width:1500px; margin:auto; padding:0 24px 40px; }
+  button { font:inherit; font-weight:600; padding:6px 14px; border-radius:6px; cursor:pointer;
+           border:1px solid var(--bad); background:var(--card); color:var(--bad); }
+  button.resume { border-color:var(--good); color:var(--good); }
+  button.big { background:var(--bad); color:#fff; padding:9px 18px; }
+  button.big.resume { background:var(--good); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+  #agents { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .card.stopped { border:2px solid var(--bad); }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .name { font-size:18px; font-weight:700; overflow-wrap:anywhere; }
+  .score { font-size:28px; font-weight:700; margin-top:4px; }
+  .score small, .soft { font-size:14px; font-weight:400; color:var(--soft); }
+  .bar { height:8px; border-radius:4px; background:var(--track); margin:4px 0 10px; }
+  .bar div { height:100%; border-radius:4px; background:var(--blue); }
+  dl { display:grid; grid-template-columns:92px 1fr; gap:3px 8px; margin:0; font-size:14px; }
+  dt { color:var(--soft); } dd { margin:0; overflow-wrap:anywhere; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:auto; }
+  #log { max-height:560px; }
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  th, td { text-align:left; padding:7px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--soft); font-size:14px; position:sticky; top:0; background:var(--card); }
+  td.nowrap { white-space:nowrap; }
+  .good { color:var(--good); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+  .warn { color:var(--warn); font-weight:600; }
+  .empty { padding:14px; color:var(--soft); }
+  pre { margin:0; padding:14px 16px; font:15px/1.5 Consolas,monospace; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Social Network for AI Agents</h1>
+  <span id="mode"></span>
+  <strong id="status" role="status"></strong>
+  <button id="global" class="big">Stop everything</button>
+</header>
+<main>
+  <p id="notice" class="bad" role="alert"></p>
+  <h2>Agents</h2><div id="agents"></div>
+  <h2>Guarantor links</h2><div id="vouches" class="panel"></div>
+  <h2>Tasks</h2><div id="tasks" class="panel"></div>
+  <h2>Activity log, newest first</h2><div id="log" class="panel"></div>
+  <h2>Latest report</h2><div id="report" class="panel"></div>
+</main>
+<script>
+// The human token arrives after '#', which browsers never send to a server.
+const token = new URLSearchParams(location.hash.slice(1)).get("token") || "";
+const $ = id => document.getElementById(id);
+const shown = {};
+let globalStop = false;
+
+// Text from agents is only ever set as text, never as HTML.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+// Redraw a section only when its data changed, so buttons do not move under the mouse.
+function draw(id, data, build) {
+  const key = JSON.stringify(data);
+  if (shown[id] === key) return;
+  shown[id] = key;
+  $(id).replaceChildren(...[build()].flat());
+}
+function table(headings, rows, emptyText) {
+  if (!rows.length) return el("div", {className: "empty", textContent: emptyText});
+  return el("table", {},
+    el("thead", {}, el("tr", {}, ...headings.map(h => el("th", {textContent: h})))),
+    el("tbody", {}, ...rows.map(cells => el("tr", {}, ...cells.map(cell =>
+      el("td", typeof cell === "object" ? cell : {textContent: cell}))))));
+}
+async function human(action, agentId) {
+  const response = await fetch(`/human/${action}`, {method: "POST",
+    headers: {"Content-Type": "application/json", "X-Human-Token": token},
+    body: JSON.stringify({agent_id: agentId})});
+  $("notice").textContent = response.ok ? "" : `Could not ${action}: ${(await response.json()).detail}`;
+  refresh();
+}
+function agentCard(agent, vouches) {
+  const stopped = agent.status === "stopped";
+  const locked = agent.score - agent.usable_score;
+  const backing = vouches.filter(v => v.status === "active" && v.guarantor === agent.id).map(v => v.newcomer);
+  const facts = {Standing: agent.standing, "Runs on": agent.engine, Owner: agent.owner, Skills: agent.skills.join(", "),
+    Allowed: agent.permissions.join(", ") || "nothing", "Public key": agent.public_key.slice(0, 16) + "…"};
+  if (backing.length) facts["Vouches for"] = backing.join(", ");
+  const bar = el("div"); bar.style.width = `${agent.score}%`;
+  return el("section", {className: stopped ? "card stopped" : "card"},
+    el("div", {className: "top"}, el("span", {className: "name", textContent: agent.id}),
+      el("button", {className: stopped ? "resume" : "", textContent: stopped ? "Resume" : "Stop",
+        disabled: !token, ariaLabel: `${stopped ? "Resume" : "Stop"} ${agent.id}`,
+        onclick: () => human(stopped ? "resume" : "stop", agent.id)})),
+    el("div", {className: "score"}, agent.score.toFixed(1), el("small", {textContent:
+      " / 100" + (locked > 0 ? `, usable ${agent.usable_score.toFixed(1)}` : "")})),
+    el("div", {className: "bar"}, bar),
+    ...(stopped ? [el("div", {className: "bad", textContent: "Stopped by a human"})] : []),
+    el("dl", {}, ...Object.entries(facts).flatMap(([name, value]) =>
+      [el("dt", {textContent: name}), el("dd", {textContent: value})])));
+}
+const tone = {verified: "good", released: "good", failed: "bad", halted: "bad", lost: "bad",
+              accepted: "warn", delivered: "warn", offered: "warn", active: "warn"};
+const badge = status => ({textContent: status, className: tone[status] || ""});
+
+function render(state) {
+  globalStop = state.global_stop;
+  $("status").textContent = globalStop ? "Network stopped" : "Network running";
+  $("status").className = globalStop ? "bad" : "good";
+  $("global").textContent = globalStop ? "Resume network" : "Stop everything";
+  $("global").className = globalStop ? "big resume" : "big";
+  const report = state.tasks.filter(t => t.kind === "write_report" && t.result).at(-1);
+  const writer = state.agents.find(a => a.skills.includes("write_report"));
+  $("mode").textContent = writer ? `Writer mode: ${writer.engine}` : "";
+  draw("agents", [state.agents, state.vouches], () => state.agents.length
+    ? state.agents.map(agent => agentCard(agent, state.vouches))
+    : el("div", {className: "empty", textContent: "No agents yet. Run a demo in another terminal."}));
+  draw("vouches", state.vouches, () => table(["Guarantor", "Vouches for", "Good tasks", "Status"],
+    state.vouches.map(v => [v.guarantor, v.newcomer, `${v.good_tasks} of ${state.tasks_to_be_proven}`, badge(v.status)]),
+    "No one is vouching for anyone."));
+  draw("tasks", state.tasks, () => table(["Task", "Asked by", "Done by", "Status"],
+    state.tasks.map(t => [t.kind, t.requester, t.worker, badge(t.status)]).reverse(), "No tasks yet."));
+  draw("log", state.activity.length + ":" + state.activity.at(-1)?.at, () =>
+    table(["Time", "Who", "Did what", "Why"], state.activity.map(e => [
+      {textContent: new Date(e.at * 1000).toLocaleTimeString(), className: "nowrap"},
+      {textContent: e.actor, className: "nowrap"},
+      {textContent: e.action, className: "nowrap " + (/refused|stop|failed/.test(e.action) ? "bad" : "")},
+      e.reason]).reverse(), "Nothing has happened yet."));
+  draw("report", [report?.result, report?.status], () => report
+    ? [el("div", {className: "empty " + tone[report.status], textContent: `Check: ${report.status}${report.note ? ` (${report.note})` : ""}`}),
+       el("pre", {textContent: String(report.result)})]
+    : el("div", {className: "empty", textContent: "No report yet."}));
+}
+async function refresh() {
+  try { render(await (await fetch("/state")).json()); }
+  catch { $("status").textContent = "Server not reachable"; $("status").className = "bad"; }
+}
+$("global").onclick = () => human(globalStop ? "resume" : "stop", null);
+$("global").disabled = !token;
+if (!token) $("notice").textContent = "View only. Open the full link printed by 'python run.py serve' to stop agents.";
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

@@ -3,8 +3,12 @@ import os
 import secrets
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
 DB_PATH = Path(os.environ.get("AGENTNET_DB", ROOT / "data" / "network.db"))
+DASHBOARD = ROOT / "static" / "dashboard.html"
 SALES_CSV = ROOT / "data" / "sales.csv"
 
 # Only a human holds this. Agents cannot stop or resume anyone without it.

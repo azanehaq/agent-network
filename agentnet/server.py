@@ -2,7 +2,7 @@
 import secrets
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from . import config, db, identity, messages, trust, verifier
@@ -13,6 +13,7 @@ app = FastAPI(title="Social Network for AI Agents")
 class Profile(BaseModel):
     id: str
     owner: str = Field(min_length=1, max_length=60)
+    engine: str = Field(max_length=60)  # what it runs on: plain code, or which LLM
     skills: list[str] = Field(max_length=20)
     permissions: list[str]
     public_key: str
@@ -82,6 +83,11 @@ def check_report(report: Report):
 
 # --- For humans -----------------------------------------------------------
 
+@app.get("/")
+def dashboard():
+    return FileResponse(config.DASHBOARD)
+
+
 @app.post("/human/founders", dependencies=[Depends(human_only)])
 def register_founder(profile: Profile):
     return add_agent(profile, founder=True)
@@ -124,6 +130,7 @@ def state():
     """Everything the dashboard shows. Public information only."""
     with db.transaction() as conn:
         return {
+            "tasks_to_be_proven": config.TASKS_TO_BE_PROVEN,
             "global_stop": db.globally_stopped(conn),
             "agents": [{**agent, "usable_score": trust.usable(conn, agent),
                         "standing": trust.standing(conn, agent)} for agent in db.all_agents(conn)],

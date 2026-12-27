@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from . import config, db
 from .agents import Analyst, BadAnalyst, Coordinator, Generalist, Refused, Writer
-from .llm import get_writer
+from .llm import MockLLM, WriterFailed
 from .server import app
 
 
@@ -16,11 +16,26 @@ def new_network():
     return TestClient(app)
 
 
-def founders(http):
-    """The three founding agents, openly seeded as trusted by a human."""
+class SlowClient:
+    """Shows each step as it happens, then pauses, so a human can stop agents mid-task."""
+
+    def __init__(self, http, seconds):
+        self.http, self.seconds, self.seen = http, seconds, 0
+        self.get = http.get
+
+    def post(self, path, **kwargs):
+        response = self.http.post(path, **kwargs)
+        already_seen, self.seen = self.seen, print_log(self.http, since=self.seen)
+        if path == "/messages" and self.seen > already_seen:
+            time.sleep(self.seconds)
+        return response
+
+
+def founders(http, llm=None):
+    """The three founding agents, openly seeded as trusted by a human. The Writer defaults to mock."""
     team = (Coordinator(http, "coordinator", "owner-amna"),
             Analyst(http, "analyst", "owner-bilal"),
-            Writer(http, "writer", "owner-chand", get_writer()))
+            Writer(http, "writer", "owner-chand", llm or MockLLM()))
     for agent in team:
         agent.register(human_token=config.HUMAN_TOKEN)
     return team
@@ -43,13 +58,11 @@ def finish(worker, task_id):
     worker.send("deliver", task_id=task_id, result=worker.do(task))
 
 
-def working(workers, delay=0):
-    """Give every worker a turn. The delay leaves time to press Stop on the dashboard."""
+def working(workers):
+    """Give every worker a turn to look at its inbox."""
     def turn():
-        time.sleep(delay)
         for worker in workers:
             worker.step()
-        time.sleep(delay)
     return turn
 
 
@@ -66,7 +79,7 @@ def print_log(http, only=None, since=0):
     entries = state(http)["activity"]
     for entry in entries[since:]:
         if only is None or entry["action"] in only:
-            print(f"  {entry['actor']:<12} {entry['action']:<15} {entry['reason']}")
+            print(f"  {entry['actor']:<12} {entry['action']:<15} {entry['reason']}", flush=True)
     return len(entries)
 
 
@@ -79,23 +92,27 @@ def print_scores(http):
 
 # --- Demos ----------------------------------------------------------------
 
-def demo(delay=0):
+def demo(slow=0, llm=None):
     http = new_network()
-    coordinator, analyst, writer = founders(http)
+    if slow:
+        http = SlowClient(http, slow)
+        print(f"SLOW MODE: {slow:g} seconds between steps. Stop an agent on the dashboard any time.")
+    coordinator, analyst, writer = founders(http, llm)
     generalist = Generalist(http, "generalist", "owner-dania")
     generalist.register(human_token=config.HUMAN_TOKEN)
-    print(f"Writer LLM mode: {writer.llm.mode}")
+    print(f"WRITER MODE: {writer.llm.mode}")
     print("SETUP: a human seeded all four agents as trusted founders (score "
           f"{config.FOUNDER_SCORE}).\n"
           "'generalist' is an honest extra that can also compute totals, but lacks the\n"
           "'sales_data' skill, so discovery has two real candidates to compare.")
     try:
-        report = coordinator.run_job(working([analyst, generalist, writer], delay))
-    except Refused as error:
-        print(f"\nJOB STOPPED: {error}")
+        report = coordinator.run_job(working([analyst, generalist, writer]))
+    except (Refused, WriterFailed) as error:
+        print(f"\nJOB NOT FINISHED: {error}")
         report = None
-    print("\nACTIVITY LOG")
-    print_log(http)
+    if not slow:
+        print("\nACTIVITY LOG")
+        print_log(http)
     print_scores(http)
     if report:
         print(f"\nFINAL REPORT by {', '.join(report['team'])}"
