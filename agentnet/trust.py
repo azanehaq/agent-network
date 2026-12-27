@@ -20,18 +20,23 @@ def usable(conn, agent):
     return max(0, agent["score"] - config.VOUCH_LOCK * active_vouches(conn, agent["id"]))
 
 
-def established(agent):
-    """Has a record of its own: a seeded founder, or proven by verified tasks."""
+def has_record(agent):
+    """A seeded founder, or proven by verified tasks."""
     return bool(agent["founder"]) or agent["good_tasks"] >= config.TASKS_TO_BE_PROVEN
 
 
+def established(agent):
+    """Trusted in its own right: a record, and a score that has not fallen too low."""
+    return has_record(agent) and agent["score"] >= config.MIN_TRUSTED_SCORE
+
+
 def standing(conn, agent):
-    if agent["founder"]:
-        return "founder"
     if established(agent):
-        return "proven"
+        return "founder" if agent["founder"] else "proven"
     guarantor = guarantor_of(conn, agent["id"])
-    return f"vouched for by {guarantor}" if guarantor else "newcomer without a guarantor"
+    if guarantor:
+        return f"vouched for by {guarantor}"
+    return "trusted standing lost" if has_record(agent) else "newcomer without a guarantor"
 
 
 def trusted(conn, agent):
@@ -45,10 +50,19 @@ def show(number):
 
 
 def change_score(conn, agent_id, points, reason, task_id=None):
-    before = db.get_agent(conn, agent_id)["score"]
+    agent = db.get_agent(conn, agent_id)
+    before = agent["score"]
     after = min(100, max(0, before + points))
     conn.execute("UPDATE agents SET score=? WHERE id=?", (after, agent_id))
     db.log(conn, agent_id, "score", f"{show(before)} -> {show(after)}: {reason}", task_id)
+    was_trusted, is_trusted = established(agent), established({**agent, "score": after})
+    if was_trusted and not is_trusted:
+        db.log(conn, agent_id, "standing", f"trusted standing lost: score is below "
+               f"{config.MIN_TRUSTED_SCORE}, so no vouching, and low-risk tasks only "
+               "unless someone vouches for it", task_id)
+    elif is_trusted and not was_trusted:
+        db.log(conn, agent_id, "standing", f"trusted standing gained: it has a record and a "
+               f"score of at least {config.MIN_TRUSTED_SCORE}", task_id)
 
 
 def no_credit_reason(conn, giver, receiver):
@@ -58,7 +72,7 @@ def no_credit_reason(conn, giver, receiver):
     if giver["owner"].strip().lower() == receiver["owner"].strip().lower():
         return f"'{giver['id']}' has the same owner"
     if not trusted(conn, giver):
-        return f"'{giver['id']}' is a newcomer without a guarantor"
+        return f"'{giver['id']}' is not trusted ({standing(conn, giver)})"
     return None
 
 
@@ -76,21 +90,40 @@ def reward_good_work(conn, task):
         db.log(conn, worker["id"], "no credit", f"task earns 0 points: {reason}", task["id"])
         return
     risk = config.TASKS[task["kind"]]["risk"]
-    repeat = conn.execute(
-        "SELECT COUNT(*) FROM tasks WHERE status='verified' AND"
+    repeat = 1 + conn.execute(
+        "SELECT COUNT(*) FROM tasks WHERE rewarded=1 AND"
         " ((worker=? AND requester=?) OR (worker=? AND requester=?))",
         (worker["id"], requester["id"], requester["id"], worker["id"])).fetchone()[0]
-    points = config.GOOD_WORK_POINTS[risk] / repeat
-    change_score(conn, worker["id"], points,
-                 f"verified {task['kind']} for {requester['id']} (+{show(points)}, "
-                 f"task {repeat} between this pair)", task["id"])
+    if repeat > config.PAIR_REWARD_LIMIT:
+        log_pair_limit(conn, worker["id"], "task", requester["id"], task["id"])
+    else:
+        points = config.GOOD_WORK_POINTS[risk] / repeat
+        conn.execute("UPDATE tasks SET rewarded=1 WHERE id=?", (task["id"],))
+        change_score(conn, worker["id"], points,
+                     f"verified {task['kind']} for {requester['id']} (+{show(points)}, "
+                     f"task {repeat} between this pair)", task["id"])
     # Only normal work for an established agent builds a record, so friends cannot fake one.
     if risk == "normal" and established(requester):
-        conn.execute("UPDATE agents SET good_tasks = good_tasks + 1 WHERE id=?", (worker["id"],))
-        if worker["good_tasks"] + 1 == config.TASKS_TO_BE_PROVEN and not worker["founder"]:
-            db.log(conn, worker["id"], "proven",
-                   f"{config.TASKS_TO_BE_PROVEN} verified good tasks: no guarantor needed now")
-            release_vouch(conn, worker["id"])
+        add_to_record(conn, worker["id"])
+
+
+def log_pair_limit(conn, agent_id, what, giver_id, task_id):
+    db.log(conn, agent_id, "no credit", f"{what} earns 0 points: already rewarded "
+           f"{config.PAIR_REWARD_LIMIT} times with '{giver_id}'", task_id)
+
+
+def add_to_record(conn, worker_id):
+    """Count one good task, for the agent itself and for whoever is vouching for it."""
+    before = db.get_agent(conn, worker_id)
+    conn.execute("UPDATE agents SET good_tasks = good_tasks + 1 WHERE id=?", (worker_id,))
+    if not established(before) and established(db.get_agent(conn, worker_id)):
+        db.log(conn, worker_id, "proven",
+               f"{config.TASKS_TO_BE_PROVEN} verified good tasks: no guarantor needed now")
+    conn.execute("UPDATE vouches SET good_tasks = good_tasks + 1"
+                 " WHERE newcomer=? AND status='active'", (worker_id,))
+    if conn.execute("SELECT 1 FROM vouches WHERE newcomer=? AND status='active' AND good_tasks>=?",
+                    (worker_id, config.TASKS_TO_BE_PROVEN)).fetchone():
+        release_vouch(conn, worker_id)
 
 
 def punish_bad_work(conn, task):
@@ -113,8 +146,11 @@ def apply_review(conn, task, reviewer, subject_id, stars):
     if reason:
         db.log(conn, subject_id, "no credit", f"review earns 0 points: {reason}", task["id"])
         return 0
-    repeat = 1 + conn.execute("SELECT COUNT(*) FROM reviews WHERE reviewer=? AND subject=?",
-                              (reviewer["id"], subject_id)).fetchone()[0]
+    repeat = 1 + conn.execute("SELECT COUNT(*) FROM reviews WHERE reviewer=? AND subject=?"
+                              " AND weight>0", (reviewer["id"], subject_id)).fetchone()[0]
+    if stars > config.NEUTRAL_STARS and repeat > config.PAIR_REWARD_LIMIT:
+        log_pair_limit(conn, subject_id, "review", reviewer["id"], task["id"])
+        return 0
     weight = usable(conn, reviewer) / 100 / repeat
     points = (stars - config.NEUTRAL_STARS) * weight
     change_score(conn, subject_id, points,
@@ -139,7 +175,7 @@ def why_not_vouch(conn, guarantor, newcomer):
     if trusted(conn, newcomer):
         return f"'{newcomer['id']}' is not a newcomer in need of a guarantor"
     if not established(guarantor):
-        return "a guarantor needs a proven record"
+        return "a guarantor needs a proven record and trusted standing"
     if active_vouches(conn, guarantor["id"]) >= config.MAX_ACTIVE_VOUCHES:
         return f"a guarantor can have only {config.MAX_ACTIVE_VOUCHES} active vouches"
     if usable(conn, guarantor) < config.VOUCH_MIN_SCORE:
@@ -159,14 +195,12 @@ def vouch(conn, guarantor, newcomer):
 
 def release_vouch(conn, newcomer_id):
     guarantor_id = guarantor_of(conn, newcomer_id)
-    if not guarantor_id:
-        return
     guarantor = db.get_agent(conn, guarantor_id)
     before = usable(conn, guarantor)
     close_vouch(conn, newcomer_id, "released")
     db.log(conn, guarantor_id, "usable score",
-           f"{show(before)} -> {show(usable(conn, guarantor))}: '{newcomer_id}' is proven, "
-           "points unlocked, no bonus")
+           f"{show(before)} -> {show(usable(conn, guarantor))}: '{newcomer_id}' did "
+           f"{config.TASKS_TO_BE_PROVEN} good tasks, points unlocked, no bonus")
 
 
 def close_vouch(conn, newcomer_id, status):

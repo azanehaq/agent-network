@@ -84,6 +84,68 @@ def test_no_self_tasks_and_one_review_per_task(http, team):
         coordinator.send("review", "analyst", "task-1", stars=5)
 
 
+def test_rewards_for_one_pair_stop_after_five_but_penalties_do_not(http, team):
+    coordinator, analyst, _ = team
+    for n in range(5):
+        do_task(coordinator, analyst, f"task-{n}")
+    top = score(http, "analyst")
+    do_task(coordinator, analyst, "task-6")
+    assert score(http, "analyst") == top
+    assert sum("already rewarded 5 times" in r for r in reasons(http, "no credit")) == 2
+    do_task(coordinator, analyst, "task-7", stars=1)
+    after_review = score(http, "analyst")
+    assert after_review < top
+    analyst.do = lambda task: {}
+    assert do_task(coordinator, analyst, "task-8") == "failed"
+    assert score(http, "analyst") == pytest.approx(after_review - config.BAD_WORK_PENALTY)
+
+
+def test_founder_below_35_loses_trusted_standing(http, team):
+    coordinator, analyst, _ = team
+    with db.transaction() as conn:
+        conn.execute("UPDATE agents SET score=50 WHERE id='analyst'")
+    good_work, analyst.do = analyst.do, lambda task: {}
+    do_task(coordinator, analyst, "task-1")
+    assert agent_state(http, "analyst")["standing"] == "founder"  # exactly 35 is still trusted
+    do_task(coordinator, analyst, "task-2")
+    assert agent_state(http, "analyst")["standing"] == "trusted standing lost"
+    assert "score is below 35" in reasons(http, "standing")[0]
+    with pytest.raises(Refused, match="low-risk tasks only"):
+        do_task(coordinator, analyst, "task-3")
+    newcomer(http, Analyst, "nadia", "owner-n")
+    with pytest.raises(Refused, match="trusted standing"):
+        analyst.send("vouch", "nadia")
+    team[2].send("vouch", "analyst")  # a guarantor opens normal work again
+    analyst.do = good_work
+    assert do_task(coordinator, analyst, "task-4") == "verified"
+
+
+def test_proven_agent_below_35_loses_trusted_standing(http, team):
+    nadia = newcomer(http, Analyst, "nadia", "owner-n")
+    team[2].send("vouch", "nadia")
+    for n in range(3):
+        do_task(team[0], nadia, f"task-{n}")
+    with db.transaction() as conn:
+        trust.change_score(conn, "nadia", -6, "test")
+    assert agent_state(http, "nadia")["standing"] == "trusted standing lost"
+    with pytest.raises(Refused, match="low-risk tasks only"):
+        do_task(team[0], nadia, "task-4")
+
+
+def test_a_second_guarantor_gets_the_points_back_too(http, team):
+    """After an early failure, three good tasks must still release the new vouch."""
+    coordinator, analyst, writer = team
+    omar = newcomer(http, BadAnalyst, "omar", "owner-o")
+    writer.send("vouch", "omar")
+    do_task(coordinator, omar, "bad")
+    analyst.send("vouch", "omar")
+    omar.do = lambda task: Analyst.do(omar, task)
+    for n in range(3):
+        do_task(coordinator, omar, f"good-{n}")
+    assert usable(http, "analyst") == 80
+    assert agent_state(http, "omar")["standing"] == "trusted standing lost"  # score still low
+
+
 # --- Guarantor System ---
 
 def test_newcomer_without_guarantor_gets_only_low_risk_work(http, team):

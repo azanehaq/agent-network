@@ -13,14 +13,15 @@ CREATE TABLE IF NOT EXISTS agents (
     good_tasks INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, job_id TEXT, kind TEXT, requester TEXT, worker TEXT,
-    status TEXT, inputs TEXT, result TEXT);
+    status TEXT, inputs TEXT, result TEXT, rewarded INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY, sender TEXT, type TEXT, task_id TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS reviews (
     task_id TEXT, reviewer TEXT, subject TEXT, stars INTEGER, comment TEXT,
     weight REAL,     PRIMARY KEY (task_id, reviewer));
 CREATE TABLE IF NOT EXISTS vouches (
-    id INTEGER PRIMARY KEY, guarantor TEXT, newcomer TEXT, status TEXT);
+    id INTEGER PRIMARY KEY, guarantor TEXT, newcomer TEXT, status TEXT,
+    good_tasks INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS activity (
     id INTEGER PRIMARY KEY, at REAL, actor TEXT, action TEXT, task_id TEXT, reason TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -47,8 +48,12 @@ def transaction():
 
 def init():
     with transaction() as conn:
-        for statement in SCHEMA.split(";"):
-            conn.execute(statement)
+        create_tables(conn)
+
+
+def create_tables(conn):
+    for statement in SCHEMA.split(";"):
+        conn.execute(statement)
 
 
 def reset():
@@ -56,7 +61,7 @@ def reset():
     with transaction() as conn:
         for table in TABLES:
             conn.execute(f"DROP TABLE IF EXISTS {table}")
-    init()
+        create_tables(conn)
 
 
 def log(conn, actor, action, reason, task_id=None):

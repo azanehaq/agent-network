@@ -66,7 +66,8 @@ def test_permissions_are_enforced_by_the_server(http, team):
 
 @pytest.mark.parametrize("change, winner, why", [
     (None, "analyst", "better skill match"),
-    ("UPDATE agents SET score=10 WHERE id='analyst'", "generalist", "higher score"),
+    ("UPDATE agents SET skills='[\"compute_totals\"]', score=CASE id WHEN 'analyst' THEN 60"
+     " ELSE 80 END WHERE id IN ('analyst', 'generalist')", "generalist", "higher score"),
     ("UPDATE agents SET skills='[\"compute_totals\", \"sales_data\"]', score=85"
      " WHERE id='generalist'", "generalist", "higher score"),
     ("UPDATE agents SET skills='[\"compute_totals\"]', score=79 WHERE id='analyst'",

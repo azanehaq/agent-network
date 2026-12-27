@@ -16,6 +16,8 @@ NEWCOMER_SCORE = 30
 GOOD_WORK_POINTS = {"normal": 4, "low": 1}  # divided by n for the nth task of the same pair
 BAD_WORK_PENALTY = 15                        # never reduced
 FORGERY_PENALTY = 20
+PAIR_REWARD_LIMIT = 5    # later tasks and reviews of the same pair earn 0; penalties always count
+MIN_TRUSTED_SCORE = 35   # below this a founder or proven agent loses its trusted standing
 NEUTRAL_STARS = 3  # review points = (stars - 3) x reviewer's usable score / 100 / n
 
 # --- Guarantor System ---

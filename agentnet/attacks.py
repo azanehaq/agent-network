@@ -9,9 +9,9 @@ from .agents import Agent, Analyst, BadAnalyst, Coordinator, Refused
 from .scenarios import (agent_state, finish, founders, make_busy, new_network, newcomer,
                         print_log, state, working)
 
-SCORE_ACTIONS = {"score", "usable score", "no credit", "proven"}
+SCORE_ACTIONS = {"score", "usable score", "no credit", "proven", "standing"}
 FAKE_ACCOUNTS = 10
-FAKE_ROUNDS = 5  # tasks and reviews per fake account that has a guarantor
+FAKE_ROUNDS = 8  # more than config.PAIR_REWARD_LIMIT, to test the limit too. tasks and reviews per fake account that has a guarantor
 
 
 def title(text):
@@ -167,7 +167,8 @@ def fake_reviews_with_guarantor():
           f"{len(vouched)} vouched fakes")
     weights = [boost(fake, star) for fake in vouched for _ in range(FAKE_ROUNDS)]
     print(f"  network:  tasks and reviews accepted; reviews that counted: "
-          f"{sum(weight > 0 for weight in weights)} of {len(weights)}, each repeat counting less")
+          f"{sum(weight > 0 for weight in weights)} of {len(weights)}. Each repeat counts less, and after "
+          f"{config.PAIR_REWARD_LIMIT} per pair they count for nothing")
     return judge_boost(http, before)
 
 

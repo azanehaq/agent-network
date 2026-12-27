@@ -23,7 +23,7 @@ def why_not(conn, agent, kind):
     if task["permission"] not in agent["permissions"]:
         return f"lacks permission '{task['permission']}'"
     if task["risk"] != "low" and not trust.trusted(conn, agent):
-        return "newcomer without a guarantor, low-risk tasks only"
+        return f"{trust.standing(conn, agent)}, low-risk tasks only"
     if is_busy(conn, agent["id"]):
         return "busy with another task"
     return None
