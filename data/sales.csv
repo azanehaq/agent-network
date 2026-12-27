@@ -1,0 +1,13 @@
+order_id,date,region,product,units,unit_price
+S001,2026-11-01,Lahore,Rice,40,320
+S002,2026-11-01,Karachi,Tea,25,450
+S003,2026-11-02,Islamabad,Soap,60,90
+S004,2026-11-03,Lahore,Tea,18,450
+S005,2026-11-04,Karachi,Rice,55,320
+S006,2026-11-05,Peshawar,Soap,35,90
+S007,2026-11-06,Islamabad,Rice,22,320
+S008,2026-11-07,Lahore,Soap,80,90
+S009,2026-11-08,Karachi,Tea,30,450
+S010,2026-11-09,Peshawar,Rice,28,320
+S011,2026-11-10,Islamabad,Tea,12,450
+S012,2026-11-11,Lahore,Rice,33,320
