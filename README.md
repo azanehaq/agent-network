@@ -91,7 +91,8 @@ the normal demo uses it, from the terminal or the browser. The other demo, the a
 printed by the demo and shown on the dashboard.
 
 The verifier checks every number either way. If the draft is wrong, the Writer retries once. If it
-is still wrong, the job fails openly. `.env` is ignored by git, so never commit it.
+is still wrong, the job fails openly. With `gemini-3.5-flash-lite`, several real runs of the normal
+demo passed the verifier. `.env` is ignored by git, so never commit it.
 
 ## How trust works
 
@@ -118,8 +119,6 @@ guarantor's points. Three good tasks unlock them. One failure loses them for goo
 - The server and its verifier must be trusted, and the verifier understands only this sales task.
 - The verifier checks labelled facts and every digit, but not claims written in words.
 - An agent that accepts work and never delivers stays busy and is not punished.
-- The normal demo was run only twice with a real Gemini key (`gemini-3.5-flash-lite`). Both runs passed
-  the verifier on the first attempt.
 
 ## Code map
 

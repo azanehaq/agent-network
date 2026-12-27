@@ -43,8 +43,8 @@ Only real events. AI tool used: Claude Code.
   and showed the Writer's mode only after a report existed. It found and fixed these in that review.
 - **AI checked the current Gemini docs** instead of relying on memory. They now use the Interactions
   API and say newer models ignore `temperature`, so the code does not set it.
-- **I ran** the normal demo once with a real Gemini key (`gemini-3.5-flash-lite`). It passed the
-  verifier on the first attempt.
+- **Real Gemini runs** (`gemini-3.5-flash-lite`): several real runs of the normal demo passed the
+  verifier.
 - **Setup mistake:** my `.env` was missing the `LLM_MODE` line, so the first runs silently used mock
   mode. The demo printed "mock LLM" as its mode, but gave no warning about the missing line.
 
@@ -53,8 +53,10 @@ Only real events. AI tool used: Claude Code.
 - **AI did:** built them on the same functions as the terminal commands, and tested all five buttons,
   a second click, and Stop during a run, both with tests and in a real browser.
 - **AI got wrong:** while comparing outputs it ran the normal demo without forcing mock mode. My `.env`
-  was set to real, so this made one unplanned Gemini call. It passed on the first attempt. That makes
-  two real runs in total. AI used mock mode for all later checks.
+  was set to real, so this made one unplanned Gemini call. It passed the verifier.
+  AI used mock mode for all later checks.
+- **AI got wrong:** it then wrote an exact number of real runs in the documents. The number was wrong,
+  because I had also run `demo --slow` in real mode. I had it replaced with "several".
 - **AI noticed:** an attack interrupted by a human Stop could have been given a false verdict, for
   example GOT THROUGH. Such a run now ends without a verdict.
 - **AI got wrong:** the first map drew a guarantor link behind the coordinator, as if it were linked,
